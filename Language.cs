@@ -29,7 +29,7 @@ static class Language {
     const string MonthDay = @"(?<d>\d{1,2})(?:st|nd|rd|th)?";
     const string WrittenDate = @"\b(?:"+MonthDay+@"\s+(?:of\s+)?(?<m>"+MonthName+@")\.?|(?<m>"+MonthName+@")\.?\s+"+MonthDay+@")(?:(?:,\s*|\s+)(?<y>\d{4}))?(?!\w)";
     const string NumericDate = @"\b(?<first>\d{1,2})(?<sep>[/.-])(?<second>\d{1,2})(?:\k<sep>(?<year>\d{4}|\d{2}))?(?![\d/.-]\d|\w)";
-    const string Span = @"(?<amount>\d{1,5}|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty)\s+(?<unit>seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)";
+    const string Span = @"\b(?<amount>[0-9]{1,5}|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty)(?:\s+|(?<=[0-9]))(?<unit>seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\b";
     const string Timing = @"\b(?:in\s+" + Span + "|" + Day + @"(?:\s+(?:at\s+)?" + Hour + @")?|at\s+" + Hour + @"|(?:on\s+)?" + ExplicitClock + @")(?![\w:])";
     const string OtherDate = @"\b(?:(?:next|this|last|coming|following)\s+(?:weekend|week|month|year)|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th)?\s+(?:january|february|march|april|may|june|july|august|september|october|november|december)|(?:on\s+)?the\s+\d{1,2}(?:st|nd|rd|th)|\d{1,2}/\d{1,2}(?:/\d{2,4})?|day after tomorrow|yesterday|christmas|thanksgiving|new year(?:'s day)?|weekends?)\b";
     static readonly RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
@@ -74,7 +74,7 @@ static class Language {
     static string NormalizeSchedule(string text,DateTime now) {
         string request=Regex.Replace(text,@"^(?:(?:can|could|would)\s+you\s+)?(?:(?:please|pls|plz)\s+)?(?:set|add|create|schedule)\s+(?:me\s+)?(?:a(?:nother)?\s+|my\s+)?reminder(?:\s+(?:for\s+me\s+)?(?:to|for))?\s+","remind me to ",Options);
         // Route everyday delay phrases through the same clock as "in 5 minutes".
-        request=Regex.Replace(request,@"\b(?:after\s+(?<delay>"+Span+@")|(?:in\s+)?(?<delay>"+Span+@")\s+from\s+now)(?=\s*(?:$|[.!?,]|to\s+))",
+        request=Regex.Replace(request,@"(?<![+-])(?<![0-9][.,])\b(?:after\s+(?<delay>"+Span+@")|(?:in\s+)?(?<delay>"+Span+@")\s+(?:from\s+now|later))(?=\s*(?:$|[.!?,]|to\s+))",
             m=>"in "+m.Groups["delay"].Value,Options);
         request=Regex.Replace(request,WrittenDate,m=>{
             string month=m.Groups["m"].Value.Substring(0,3);
@@ -202,6 +202,7 @@ static class Language {
         string value=NormalizeSchedule(Words(answer),now);
         value=Regex.Replace(value,@"^(?:(?:(?:no|actually|instead|sorry)[, ]+)|(?:(?:make it|change it to|i meant|i mean|use|on|at)\s+))+","",Options);
         value=Words(Regex.Replace(value,@"\s+(?:instead|please)$","",Options));
+        if(Find(value,"^"+Span+"$").Success) value="in "+value;
         var correction=TimeCorrection(value);
         if(correction.Success) value=correction.Groups["clock"].Value;
         var week=Find(context,MonthWeek);
