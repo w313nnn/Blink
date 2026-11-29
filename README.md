@@ -12,6 +12,8 @@ Download the [Windows prototype ZIP](https://github.com/w313nnn/Blink/blob/main/
 
 ## Set a reminder in chat
 
+Say “remind me to do my assignment ASAP” to get a reminder on Blink’s next check. If you also give a specific time, Blink uses it. You can write “in 15s”, “in half an hour”, or “tmr morning at 9”. For a vague time like “tonight” or “in a few minutes”, Blink asks for a time and keeps the task you already gave it.
+
 Blink understands common requests on its own, including “Remind me to stretch in 20 minutes” and “pls remind to drink water on 2:13pm later”. Try “submit the report by this Friday at 16:30” or “call Mum the first week of July”. For a week, Blink asks which day you mean. You can enter dates as YYYY-MM-DD or DD-MM-YYYY. For a clock time alone, Blink uses the next occurrence in your local time zone and confirms the date.
 
 If you give a date that has passed, you can correct it in your next message. For example, after “drink water on 12:40am 21th November 2026”, a reply of “2026-11-25” changes the date and keeps “drink water” and 12:40 am. If the corrected time has passed too, Blink asks for a future time.

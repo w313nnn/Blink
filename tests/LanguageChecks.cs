@@ -51,6 +51,34 @@ class LanguageChecks {
     }
     static void Main() {
         CheckCalendarClarification();
+        foreach(string urgency in new[]{"ASAP","asap","as soon as possible","right now","A.S.A.P.","ASAP asap"}) {
+            var immediate=Read("remind me to do assignment "+urgency);
+            Check(immediate.Action=="create" && immediate.Title=="do assignment" && immediate.ImmediateCheck &&
+                immediate.CheckUtc==Now.ToUniversalTime(),urgency+" schedules an immediate check-in");
+        }
+        var timingQuestion=Read("remind me to call Mum");
+        Check(Read("ASAP",null,Turn("remind me to call Mum",timingQuestion)).Title=="call Mum","ASAP answers the timing question");
+        Check(Read("ASAP").Action=="ask","ASAP without a task asks for one");
+        var precise=Read("remind me to stretch in 15s ASAP");
+        Check(!precise.ImmediateCheck && precise.CheckUtc==Now.AddSeconds(15).ToUniversalTime(),"explicit 15 seconds takes precedence over ASAP");
+        CheckReminder(Read("remind me ASAP at 3 pm to stretch"),"stretch",Now.Date.AddHours(15),"the explicit time can follow ASAP");
+        var urgentDeadline=Read("submit report by ASAP");
+        Check(urgentDeadline.ImmediateDeadline && urgentDeadline.Submission,"ASAP deadline retains the submission");
+        CheckReminder(Read("remind me to stretch in half an hour"),"stretch",Now.AddMinutes(30),"half an hour");
+        CheckReminder(Read("remind me to stretch in an hour and 30 minutes"),"stretch",Now.AddMinutes(90),"combined delay");
+        CheckReminder(Read("remind me to stretch in an hour and a half"),"stretch",Now.AddMinutes(90),"an hour and a half");
+        CheckReminder(Read("remind me to stretch in 1h 30m"),"stretch",Now.AddMinutes(90),"combined compact delay");
+        CheckReminder(Read("remind me to stretch in a couple of minutes"),"stretch",Now.AddMinutes(2),"a couple of minutes");
+        CheckReminder(Read("remind me to call Mum tmr at 3 pm"),"call Mum",Now.Date.AddDays(1).AddHours(15),"tomorrow abbreviation");
+        CheckReminder(Read("remind me to call Mum tmr morning at 9"),"call Mum",Now.Date.AddDays(1).AddHours(9),"morning makes the bare hour unambiguous");
+        var tonight=Read("remind me to call Mum tonight");
+        Check(tonight.Action=="ask" && tonight.Reply.Contains("tonight"),"tonight asks for a clock time");
+        CheckReminder(Read("8 pm",null,Turn("remind me to call Mum tonight",tonight)),"call Mum",Now.Date.AddHours(20),"reply keeps tonight's date");
+        CheckReminder(Read("remind me to call Mum tonight at midnight"),"call Mum",Now.Date.AddDays(1),"tonight at midnight crosses into tomorrow");
+        const string vague="remind me to stretch in a few minutes";
+        var vagueQuestion=Read(vague);
+        Check(vagueQuestion.Action=="ask" && !vagueQuestion.CheckUtc.HasValue,"a few minutes requires clarification");
+        CheckReminder(Read("15m",null,Turn(vague,vagueQuestion)),"stretch",Now.AddMinutes(15),"a precise reply replaces the vague delay");
         const string compactRequest="remind me to do assignment in 15seconds later";
         CheckReminder(Read(compactRequest),"do assignment",Now.AddSeconds(15),"screenshot wording creates a 15-second reminder");
         CheckReminder(Read("remind me in 15seconds later to do assignment"),"do assignment",Now.AddSeconds(15),"later does not become part of the task");

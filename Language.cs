@@ -16,12 +16,18 @@ class Intent {
     public string Reply { get; set; }
     public string ContextReply { get; set; }
     public bool Submission { get; set; }
+    public bool ImmediateDeadline { get; set; }
+    public bool ImmediateCheck { get; set; }
     public DateTime? DeadlineUtc { get; set; }
     public DateTime? CheckUtc { get; set; }
 }
 
 static class Language {
-    const string Day = @"(?:today|tomorrow|(?:(?:next|this)\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{4}-\d{2}-\d{2})";
+    const string Tomorrow = @"(?:tomorrow|tmrw?)";
+    const string DayPart = @"(?:morning|afternoon|evening|night)";
+    const string TomorrowTime = Tomorrow+@"(?:\s+"+DayPart+")?";
+    const string SameDay = @"(?:today|tonight|this\s+"+DayPart+")";
+    const string Day = @"(?:"+SameDay+"|"+TomorrowTime+@"|(?:(?:next|this)\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{4}-\d{2}-\d{2})";
     const string Hour = @"(?:noon|midnight|(?:[01]?\d|2[0-3])(?::[0-5]\d)?\s*(?:am|pm)?)";
     const string ExplicitClock = @"(?:noon|midnight|(?:[01]?\d|2[0-3]):[0-5]\d(?:\s*(?:am|pm))?|(?:0?[1-9]|1[0-2])\s*(?:am|pm))";
     const string ReminderPrefix = @"(?:(?:please|pls|plz)\s+)?remind(?:\s+me)?";
@@ -29,8 +35,15 @@ static class Language {
     const string MonthDay = @"(?<d>\d{1,2})(?:st|nd|rd|th)?";
     const string WrittenDate = @"\b(?:"+MonthDay+@"\s+(?:of\s+)?(?<m>"+MonthName+@")\.?|(?<m>"+MonthName+@")\.?\s+"+MonthDay+@")(?:(?:,\s*|\s+)(?<y>\d{4}))?(?!\w)";
     const string NumericDate = @"\b(?<first>\d{1,2})(?<sep>[/.-])(?<second>\d{1,2})(?:\k<sep>(?<year>\d{4}|\d{2}))?(?![\d/.-]\d|\w)";
-    const string Span = @"\b(?<amount>[0-9]{1,5}|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty)(?:\s+|(?<=[0-9]))(?<unit>seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\b";
-    const string Timing = @"\b(?:in\s+" + Span + "|" + Day + @"(?:\s+(?:at\s+)?" + Hour + @")?|at\s+" + Hour + @"|(?:on\s+)?" + ExplicitClock + @")(?![\w:])";
+    const string Span = @"\b(?<amount>[0-9]{1,5}|a\s+couple\s+of|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty)(?:\s+|(?<=[0-9]))(?<unit>seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|s|m|h)\b";
+    const string HalfHour = @"(?<halfHour>half\s+an?\s+hour\b)";
+    const string Delay = "(?:"+HalfHour+"|"+Span+@"(?:(?:\s+and\s+|\s+(?=[0-9]))"+Span+@"|\s+and\s+(?:"+HalfHour+@"|(?<extraHalf>a\s+half\b)))?)";
+    const string UrgencyWord = @"(?:asap|a\.s\.a\.p\.?|as\s+soon\s+as\s+possible|right\s+now)";
+    const string Urgency = UrgencyWord+@"(?:\s+"+UrgencyWord+")*";
+    const string VagueDelay = @"(?:in\s+a\s+(?:bit|while|few\s+(?:seconds|minutes|hours|days))|sometime\s+later)";
+    const string RelativeTime = @"(?:in\s+" + Delay + "|" + Urgency + ")";
+    const string ScheduledTime = @"(?:in\s+" + Delay + "|" + Day + @"(?:\s+(?:at\s+)?" + Hour + @")?|at\s+" + Hour + @"|(?:on\s+)?" + ExplicitClock + ")";
+    const string Timing = @"\b(?:" + ScheduledTime + "|" + Urgency + "|" + VagueDelay + @")(?![\w:])";
     const string OtherDate = @"\b(?:(?:next|this|last|coming|following)\s+(?:weekend|week|month|year)|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th)?\s+(?:january|february|march|april|may|june|july|august|september|october|november|december)|(?:on\s+)?the\s+\d{1,2}(?:st|nd|rd|th)|\d{1,2}/\d{1,2}(?:/\d{2,4})?|day after tomorrow|yesterday|christmas|thanksgiving|new year(?:'s day)?|weekends?)\b";
     static readonly RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
     static readonly HttpClient Client = new HttpClient(new HttpClientHandler { UseProxy=false, AllowAutoRedirect=false }) {
@@ -39,6 +52,10 @@ static class Language {
     static Match Find(string input, string pattern) { return Regex.Match(input, pattern, Options); }
     static Intent Ask(string question) { return new Intent { Action="ask", Reply=question }; }
     static string Words(string input) { return (input ?? "").Trim().Trim(' ', '.', ',', '!', '?'); }
+    static bool IsImmediate(string text) { return Find(text,"^"+Urgency+"$").Success; }
+    public static bool IsRelativeReply(string text) {
+        return Find(NormalizeSchedule(Words(text),DateTime.Today),"^(?:"+RelativeTime+"|"+Delay+")$").Success;
+    }
 
     static Match TimeCorrection(string request) {
         return Find(request,@"^(?:(?:the\s+)?same\s+(?:day|date)\s*,?\s*(?:(?:but|and)\s+)?(?:at\s+)?|(?=(?:the\s+)?time\s+is\s+))(?:(?:the\s+)?time\s+(?:is|should be)\s+)?(?<clock>"+Hour+@")$");
@@ -74,7 +91,7 @@ static class Language {
     static string NormalizeSchedule(string text,DateTime now) {
         string request=Regex.Replace(text,@"^(?:(?:can|could|would)\s+you\s+)?(?:(?:please|pls|plz)\s+)?(?:set|add|create|schedule)\s+(?:me\s+)?(?:a(?:nother)?\s+|my\s+)?reminder(?:\s+(?:for\s+me\s+)?(?:to|for))?\s+","remind me to ",Options);
         // Route everyday delay phrases through the same clock as "in 5 minutes".
-        request=Regex.Replace(request,@"(?<![+-])(?<![0-9][.,])\b(?:after\s+(?<delay>"+Span+@")|(?:in\s+)?(?<delay>"+Span+@")\s+(?:from\s+now|later))(?=\s*(?:$|[.!?,]|to\s+))",
+        request=Regex.Replace(request,@"(?<![+-])(?<![0-9][.,])\b(?:after\s+(?<delay>"+Delay+@")|(?:in\s+)?(?<delay>"+Delay+@")\s+(?:from\s+now|later))(?=\s*(?:$|[.!?,]|to\s+|"+Urgency+"))",
             m=>"in "+m.Groups["delay"].Value,Options);
         request=Regex.Replace(request,WrittenDate,m=>{
             string month=m.Groups["m"].Value.Substring(0,3);
@@ -96,7 +113,8 @@ static class Language {
         // Use one representation for “12:40am on Friday” and “Friday at 12:40am”.
         request=Regex.Replace(request,@"\b(?:(?:at|on)\s+)?(?<clock>"+ExplicitClock+@")\s*,?\s+(?:on\s+)?(?<day>"+Day+@")\b",m=>m.Groups["day"].Value+" at "+m.Groups["clock"].Value,Options);
         request=Regex.Replace(request,@"\b("+Day+@"),\s*(?:at\s+)?("+ExplicitClock+@")\b","$1 at $2",Options);
-        return request;
+        request=Regex.Replace(request,@"\b"+Urgency+@"\s+(?="+ScheduledTime+@"(?![\w:]))","",Options);
+        return Regex.Replace(request,@"\b("+ScheduledTime+@")\s*,?\s+"+Urgency+@"$", "$1",Options);
     }
 
     static Match UnclearDate(string request) {
@@ -106,8 +124,16 @@ static class Language {
     }
 
     static TimeSpan Duration(Match m) {
+        var amounts=m.Groups["amount"].Captures;
+        var units=m.Groups["unit"].Captures;
+        var duration=m.Groups["halfHour"].Success ? TimeSpan.FromMinutes(30) : TimeSpan.Zero;
+        for(int i=0;i<amounts.Count;i++) duration+=Duration(amounts[i].Value,units[i].Value);
+        if(m.Groups["extraHalf"].Success) duration+=TimeSpan.FromTicks(Duration("one",units[0].Value).Ticks/2);
+        return duration;
+    }
+    static TimeSpan Duration(string quantity,string unit) {
         int n;
-        string amount=m.Groups["amount"].Value.ToLowerInvariant();
+        string amount=quantity.ToLowerInvariant();
         if (!int.TryParse(amount,out n)) {
             switch(amount) {
                 case "two": n=2; break;
@@ -122,10 +148,10 @@ static class Language {
                 case "fifteen": n=15; break;
                 case "twenty": n=20; break;
                 case "thirty": n=30; break;
-                default: n=1; break;
+                default: n=amount.Contains("couple") ? 2 : 1; break;
             }
         }
-        switch (char.ToLowerInvariant(m.Groups["unit"].Value[0])) {
+        switch (char.ToLowerInvariant(unit[0])) {
             case 's': return TimeSpan.FromSeconds(n);
             case 'm': return TimeSpan.FromMinutes(n);
             case 'h': return TimeSpan.FromHours(n);
@@ -154,7 +180,12 @@ static class Language {
     }
     static DateTime? TimeOf(string text, DateTime now, out string problem) {
         problem=null;
-        var rel=Find(text,@"^in\s+"+Span+"$");
+        if(IsImmediate(text)) return now.ToUniversalTime();
+        if(Find(text,"^"+VagueDelay+"$").Success) {
+            problem="How long from now should I remind you? You can reply “in 15 minutes”.";
+            return null;
+        }
+        var rel=Find(text,@"^in\s+"+Delay+"$");
         if(rel.Success) {
             var elapsed=Duration(rel);
             if(elapsed==TimeSpan.Zero) { problem="How long from now should I remind you?"; return null; }
@@ -168,14 +199,19 @@ static class Language {
             else problem="What time should I use for " + text.Trim() + "? Include am or pm.";
             return null;
         }
+        string day=m.Groups["day"].Value.ToLowerInvariant();
+        string clock=m.Groups["clock"].Value.Trim();
+        if(Find(clock,@"^(?:[1-9]|1[0-2])$").Success) {
+            if(day.EndsWith("morning",StringComparison.Ordinal) || (clock=="12" && day.EndsWith("night",StringComparison.Ordinal))) clock+=" am";
+            else if(Find(day,@"(?:afternoon|evening|night)$").Success) clock+=" pm";
+        }
         TimeSpan time;
-        if(!Clock(m.Groups["clock"].Value,out time,out problem)) {
+        if(!Clock(clock,out time,out problem)) {
             if(problem==null) problem="What time should I use? Include am or pm."; return null;
         }
-        string day=m.Groups["day"].Value.ToLowerInvariant();
         DateTime date=now.Date;
-        if(day=="tomorrow") date=date.AddDays(1);
-        else if(day!="" && day!="today") {
+        if(Find(day,"^"+TomorrowTime+"$").Success) date=date.AddDays(1);
+        else if(day!="" && !Find(day,"^"+SameDay+"$").Success) {
             if(!DateTime.TryParseExact(day,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out date)) {
                 DayOfWeek weekday;
                 if(!Enum.TryParse<DayOfWeek>(day.Replace("next ","").Replace("this ",""),true,out weekday)) {
@@ -186,6 +222,7 @@ static class Language {
                 date=now.Date.AddDays(difference);
             }
         }
+        if(time==TimeSpan.Zero && day.EndsWith("night",StringComparison.Ordinal)) date=date.AddDays(1);
         var local = DateTime.SpecifyKind(date.Date.Add(time), DateTimeKind.Unspecified);
         if(day=="" && local<=now) local=local.AddDays(1);
         if(local<=now) {
@@ -202,7 +239,8 @@ static class Language {
         string value=NormalizeSchedule(Words(answer),now);
         value=Regex.Replace(value,@"^(?:(?:(?:no|actually|instead|sorry)[, ]+)|(?:(?:make it|change it to|i meant|i mean|use|on|at)\s+))+","",Options);
         value=Words(Regex.Replace(value,@"\s+(?:instead|please)$","",Options));
-        if(Find(value,"^"+Span+"$").Success) value="in "+value;
+        if(Find(value,"^"+Delay+"$").Success) value="in "+value;
+        bool relative=Find(value,"^"+RelativeTime+"$").Success;
         var correction=TimeCorrection(value);
         if(correction.Success) value=correction.Groups["clock"].Value;
         var week=Find(context,MonthWeek);
@@ -249,7 +287,7 @@ static class Language {
                 string keepClock=clock.Length>0?clock:original.Groups["clock"].Value.Trim();
                 if(keepDay.Length>0 || keepClock.Length>0)
                     replacement=(keepDay+(keepClock.Length>0?" at "+keepClock:"")).Trim();
-            } else if(Find(value,"^in\\s+"+Span+"$").Success) {
+            } else if(relative) {
                 replacement=value;
             } else if(issue.StartsWith("Do you mean ")) {
                 var hour=Find(m.Value,Hour+@"\s*$");
@@ -262,7 +300,7 @@ static class Language {
             break;
         }
         if(!Find(context,Timing).Success && (Find(context,"^"+ReminderPrefix+@"\s+").Success || Find(context,@"^(?:change|move|reschedule|postpone)\b").Success)) {
-            if(day.Length>0 || clock.Length>0 || Find(value,@"^in\s+"+Span+"$").Success)
+            if(day.Length>0 || clock.Length>0 || relative)
                 return context+" "+(day.Length==0 && clock.Length>0?"at ":"")+value;
         }
         return null;
@@ -289,7 +327,7 @@ static class Language {
         problem=null;
         if(related.Count==1) return related[0];
         if(related.Count==0) {
-            bool generic=Find(request,@"^(?:(?:i(?:'ve| have)?\s+)?(?:submitted|uploaded|exported|finished(?: writing| drafting)?|completed|done|turned in)(?:\s+(?:it|this|that))?|(?:i(?:'m| am)\s+)?still (?:working|writing)|draft (?:is )?ready|(?:snooze|check (?:in )?again|remind me again)(?:\s+(?:it|this))?(?:\s+(?:in|for))?\s+(?:\d{1,5}|an?|one)\s+\w+)$").Success;
+            bool generic=Find(request,@"^(?:(?:i(?:'ve| have)?\s+)?(?:submitted|uploaded|exported|finished(?: writing| drafting)?|completed|done|turned in)(?:\s+(?:it|this|that))?|(?:i(?:'m| am)\s+)?still (?:working|writing)|draft (?:is )?ready|(?:snooze|check (?:in )?again|remind me again)(?:\s+(?:it|this))?(?:\s+(?:in|for))?\s+(?:"+Delay+"|"+Urgency+"))$").Success;
             if(generic && selected!=null && active.Any(t=>t.Id==selected.Id)) return selected;
             if(generic && active.Count==1) return active[0];
         }
@@ -299,11 +337,12 @@ static class Language {
     public static Intent ReminderListQuery(string text, DateTime localNow, List<TaskItem> tasks) {
         string request = Words(text).Replace('’', '\'');
         request=Regex.Replace(request,@"\b(?:checklist|to[- ]do list)\b",m=>Find(request,@"\bon my\s+").Success ? "list" : "tasks",Options);
-        const string listRequest = @"^(?:(?:please\s+)?(?:show|list|check|view)(?:\s+me)?\s+(?:(?:all|my|the|upcoming|active|pending)\s+)*(?:reminders?|tasks?)|(?:what|which)\s+(?:reminders?|tasks?)(?:\s+(?:do i have|have i got|are scheduled|are coming up))?|what(?:'s| is| are)\s+(?:on my list|on my schedule|(?:all )?my (?:upcoming )?(?:reminders|tasks)|due)|(?:do i have\s+)?(?:any|my|upcoming)\s+reminders|reminders)(?:\s+(?:for\s+)?(?<day>today|tomorrow))?$";
+        const string listRequest = @"^(?:(?:please\s+)?(?:show|list|check|view)(?:\s+me)?\s+(?:(?:all|my|the|upcoming|active|pending)\s+)*(?:reminders?|tasks?)|(?:what|which)\s+(?:reminders?|tasks?)(?:\s+(?:do i have|have i got|are scheduled|are coming up))?|what(?:'s| is| are)\s+(?:on my list|on my schedule|(?:all )?my (?:upcoming )?(?:reminders|tasks)|due)|(?:do i have\s+)?(?:any|my|upcoming)\s+reminders|reminders)(?:\s+(?:for\s+)?(?<day>today|"+Tomorrow+"))?$";
         if(Find(request,@"^my tasks$").Success) request="show my tasks";
         var match = Find(request,listRequest);
         if (!match.Success) return null;
         string day = match.Groups["day"].Value.ToLowerInvariant();
+        if(Find(day,"^"+Tomorrow+"$").Success) day="tomorrow";
         string period = Find(request,@"\bdue\b").Success ? "due " + day : day;
         return new Intent { Action="list", Reply=ListReminders(tasks,localNow,period.Trim()) };
     }
@@ -333,6 +372,7 @@ static class Language {
     }
 
     static Intent Offline(string request,DateTime now,List<TaskItem> tasks,TaskItem selected) {
+        if(IsImmediate(request)) return Ask("What would you like to be reminded about?");
         var list = ReminderListQuery(request,now,tasks);
         if (list != null) return list;
         if(Find(request,@"\b(?:not|never|don['’]?t|didn['’]?t|haven['’]?t|hasn['’]?t|won['’]?t|can['’]?t)\b").Success)
@@ -378,18 +418,19 @@ static class Language {
             if(action=="edit" || action=="snooze") {
                 bool deadline=action=="edit" && Find(request,@"\b(?:deadline|due date)\b").Success;
                 DateTime? baseline=deadline?t.DeadlineUtc:t.CheckUtc;
-                var shift=Find(request,@"\b(?<dir>back|later by|forward|earlier by)\s+"+Span+@"\b");
+                var shift=Find(request,@"\b(?<dir>back|later by|forward|earlier by)\s+"+Delay+@"\b");
                 var timing=Find(request,Timing);
                 DateTime? at=null;
                 if(shift.Success && baseline.HasValue) at=baseline.Value.Add(Duration(shift));
                 if(shift.Success && baseline.HasValue && Find(shift.Groups["dir"].Value,@"forward|earlier").Success) at=baseline.Value.Subtract(Duration(shift));
                 if(!shift.Success && timing.Success) at=TimeOf(timing.Value,now,out problem);
                 if(!shift.Success && !timing.Success && action=="snooze") {
-                    var duration=Find(request,Span+@"\s*$");
+                    var duration=Find(request,Delay+@"\s*$");
                     if(duration.Success) at=now.ToUniversalTime().Add(Duration(duration));
                 }
-                if(!at.HasValue || at<=now.ToUniversalTime()) return Ask(problem??"What future date and time should I use?");
-                if(deadline) op.DeadlineUtc=at; else op.CheckUtc=at;
+                bool immediate=!shift.Success && timing.Success && IsImmediate(timing.Value);
+                if(!at.HasValue || (!immediate && at<=now.ToUniversalTime())) return Ask(problem??"What future date and time should I use?");
+                SetIntentTime(op,at.Value,deadline,immediate);
             }
             return op;
         }
@@ -413,12 +454,18 @@ static class Language {
         if(!time.HasValue) return Ask(issue);
         bool academicDeadline=due && Find(title,@"\b(?:report|assignment|essay|homework)\b").Success && !Find(title,@"\b(?:read|review|study|proofread|draft|write)\b").Success;
         var result=new Intent {Action="create", Title=title, File=FileHint(title), Submission=Submission(title) || academicDeadline};
-        if(due) result.DeadlineUtc=time; else result.CheckUtc=time;
+        SetIntentTime(result,time.Value,due,IsImmediate(firstTime.Value));
         if(secondCheck) {
-            result.CheckUtc=TimeOf(times[1].Value,now,out issue);
-            if(!result.CheckUtc.HasValue) return Ask(issue);
+            var check=TimeOf(times[1].Value,now,out issue);
+            if(!check.HasValue) return Ask(issue);
+            SetIntentTime(result,check.Value,false,IsImmediate(times[1].Value));
         }
         return result;
+    }
+
+    static void SetIntentTime(Intent intent,DateTime time,bool deadline,bool immediate) {
+        if(deadline) { intent.DeadlineUtc=time; intent.ImmediateDeadline=immediate; }
+        else { intent.CheckUtc=time; intent.ImmediateCheck=immediate; }
     }
 
     public static Task<Intent> Read(string text, DateTime localNow, List<TaskItem> tasks, TaskItem selected, string context) {

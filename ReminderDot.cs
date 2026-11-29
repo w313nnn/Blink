@@ -918,7 +918,7 @@ class ReminderDot : Form {
                 if (chat==null) input.Clear(); return true;
             }
             Intent command = Language.ReminderListQuery(words,DateTime.Now,store.Items);
-            if (command == null && target.Pending && saved == null && !newRequest && !LooksLikeReplyAction(words)) {
+            if (command == null && target.Pending && saved == null && !newRequest && !LooksLikeReplyAction(words) && !Language.IsRelativeReply(words)) {
                 var pet = historySnapshot.LastOrDefault(e=>e.MessageId==messageId && e.FromPet);
                 bool submitted = current != null && current.Submission && pet != null &&
                     Regex.IsMatch(words,@"^(?:yes|yep|yeah)[.!]?$",RegexOptions.IgnoreCase) &&
@@ -928,7 +928,7 @@ class ReminderDot : Form {
             if (command == null) {
                 string request = words;
                 if (saved!=null && Regex.IsMatch(thread,@"^User: (?:snooze|check (?:in )?again|remind me again)",RegexOptions.IgnoreCase) &&
-                    Regex.IsMatch(words,@"^(?:in )?(?:an?|one|\d+) (?:min(?:ute)?s?|hours?|days?)\.?$",RegexOptions.IgnoreCase))
+                    Language.IsRelativeReply(words))
                     request = "Snooze " + words;
                 var reading = Language.Read(request,DateTime.Now,store.Items.Where(t=>t.Stage!="done").ToList(),current,thread,profile);
                 if (reading.IsCompleted) command = await reading;
@@ -967,7 +967,8 @@ class ReminderDot : Form {
             if (task==null) { command.Action="ask"; reply="Which active task do you mean?"; }
             else if (command.Action=="done" && task.Submission) {
                 command.Action="ask"; reply="Did you submit "+task.Title+"? Reply “I submitted it” once the upload is complete.";
-            } else if (command.CheckUtc<=DateTime.UtcNow || command.DeadlineUtc<=DateTime.UtcNow) {
+            } else if ((!command.ImmediateCheck && command.CheckUtc<=DateTime.UtcNow) ||
+                       (!command.ImmediateDeadline && command.DeadlineUtc<=DateTime.UtcNow)) {
                 command.Action="ask"; reply="That time has passed. What future date and time should I use?";
             } else {
                 switch(command.Action) {
@@ -993,8 +994,10 @@ class ReminderDot : Form {
                     case "edit":
                     case "snooze":
                         if (command.Action=="snooze" && !command.CheckUtc.HasValue) { command.Action="ask"; reply="When should I check in again?"; break; }
-                        if (command.DeadlineUtc.HasValue && command.Action!="snooze") SetDeadline(task,command.DeadlineUtc.Value);
-                        if (command.CheckUtc.HasValue) task.CheckUtc=command.CheckUtc;
+                        var savedAt=DateTime.UtcNow;
+                        if (command.DeadlineUtc.HasValue && command.Action!="snooze")
+                            SetDeadline(task,command.ImmediateDeadline?savedAt:command.DeadlineUtc.Value);
+                        if (command.CheckUtc.HasValue) task.CheckUtc=command.ImmediateCheck?savedAt:command.CheckUtc;
                         if (command.Action!="snooze") {
                             if (!String.IsNullOrWhiteSpace(command.Title)) task.Title=command.Title;
                             if (!String.IsNullOrWhiteSpace(command.File)) task.File=command.File;
