@@ -68,6 +68,19 @@ class LanguageChecks {
         CheckReminder(Read("remind me to stretch in an hour and 30 minutes"),"stretch",Now.AddMinutes(90),"combined delay");
         CheckReminder(Read("remind me to stretch in an hour and a half"),"stretch",Now.AddMinutes(90),"an hour and a half");
         CheckReminder(Read("remind me to stretch in 1h 30m"),"stretch",Now.AddMinutes(90),"combined compact delay");
+        foreach(string seconds in new[]{"15s","15 s","15seconds","15 seconds"})
+            CheckReminder(Read("remind me to stretch in "+seconds),"stretch",Now.AddSeconds(15),seconds+" is 15 seconds");
+        foreach(string hours in new[]{"1hr","1h","1 hr","1 h"})
+            CheckReminder(Read("remind me to stretch in "+hours),"stretch",Now.AddHours(1),hours+" is one hour");
+        foreach(string decimalHours in new[]{"1.5hr","1.5hrs","1.5 hr","1.5 hrs","1.5h","1.5 hours"})
+            CheckReminder(Read("remind me to stretch in "+decimalHours),"stretch",Now.AddMinutes(90),decimalHours+" is 90 minutes");
+        CheckReminder(Read("remind me to stretch after 1.5 minutes"),"stretch",Now.AddSeconds(90),"decimal minutes after a task");
+        CheckReminder(Read("remind me to stretch 1.5hrs from now"),"stretch",Now.AddMinutes(90),"fractional delay from now");
+        CheckReminder(Read("remind me to stretch in 1.5h and 15m"),"stretch",Now.AddMinutes(105),"fractional and whole units combine");
+        CheckReminder(Read(".5h",null,Turn("remind me to call Mum",timingQuestion)),"call Mum",Now.AddMinutes(30),"leading decimal answers a time question");
+        Check(Read("remind me to stretch in -1.5hrs later").Action=="ask","negative decimal is never a positive delay");
+        Check(Read("remind me to stretch in 1.5hrglass").Action=="ask","a decimal duration still needs a complete unit");
+        CheckReminder(Read("remind me to stretch 13.12.2026 at noon"),"stretch",new DateTime(2026,12,13,12,0,0),"dotted date keeps its meaning");
         CheckReminder(Read("remind me to stretch in a couple of minutes"),"stretch",Now.AddMinutes(2),"a couple of minutes");
         CheckReminder(Read("remind me to call Mum tmr at 3 pm"),"call Mum",Now.Date.AddDays(1).AddHours(15),"tomorrow abbreviation");
         CheckReminder(Read("remind me to call Mum tmr morning at 9"),"call Mum",Now.Date.AddDays(1).AddHours(9),"morning makes the bare hour unambiguous");

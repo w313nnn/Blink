@@ -34,8 +34,12 @@ static class Language {
     const string MonthName = @"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
     const string MonthDay = @"(?<d>\d{1,2})(?:st|nd|rd|th)?";
     const string WrittenDate = @"\b(?:"+MonthDay+@"\s+(?:of\s+)?(?<m>"+MonthName+@")\.?|(?<m>"+MonthName+@")\.?\s+"+MonthDay+@")(?:(?:,\s*|\s+)(?<y>\d{4}))?(?!\w)";
-    const string NumericDate = @"\b(?<first>\d{1,2})(?<sep>[/.-])(?<second>\d{1,2})(?:\k<sep>(?<year>\d{4}|\d{2}))?(?![\d/.-]\d|\w)";
-    const string Span = @"\b(?<amount>[0-9]{1,5}|a\s+couple\s+of|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty)(?:\s+|(?<=[0-9]))(?<unit>seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|s|m|h)\b";
+    const string Unit = @"(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|s|m|h)\b";
+    const string Fraction = @"\.[0-9]{1,6}";
+    const string Quantity = @"(?:[0-9]{1,5}(?:"+Fraction+")?|"+Fraction+")";
+    const string DurationStart = @"(?<![\w.+-])(?<![0-9],)";
+    const string NumericDate = @"\b(?![0-9]{1,5}"+Fraction+@"\s*"+Unit+@")(?<first>\d{1,2})(?<sep>[/.-])(?<second>\d{1,2})(?:\k<sep>(?<year>\d{4}|\d{2}))?(?![\d/.-]\d|\w)";
+    const string Span = DurationStart+@"(?<amount>"+Quantity+@"|a\s+couple\s+of|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty)(?:\s+|(?<=[0-9]))(?<unit>"+Unit+")";
     const string HalfHour = @"(?<halfHour>half\s+an?\s+hour\b)";
     const string Delay = "(?:"+HalfHour+"|"+Span+@"(?:(?:\s+and\s+|\s+(?=[0-9]))"+Span+@"|\s+and\s+(?:"+HalfHour+@"|(?<extraHalf>a\s+half\b)))?)";
     const string UrgencyWord = @"(?:asap|a\.s\.a\.p\.?|as\s+soon\s+as\s+possible|right\s+now)";
@@ -51,7 +55,11 @@ static class Language {
     };
     static Match Find(string input, string pattern) { return Regex.Match(input, pattern, Options); }
     static Intent Ask(string question) { return new Intent { Action="ask", Reply=question }; }
-    static string Words(string input) { return (input ?? "").Trim().Trim(' ', '.', ',', '!', '?'); }
+    static string Words(string input) {
+        string text=(input ?? "").Trim().TrimEnd(' ', '.', ',', '!', '?').TrimStart(' ', ',', '!', '?');
+        // Keep the decimal point in a reply such as ".5h".
+        return Find(text,@"^\.[0-9]").Success ? text : text.TrimStart(' ', '.', ',', '!', '?');
+    }
     static bool IsImmediate(string text) { return Find(text,"^"+Urgency+"$").Success; }
     public static bool IsRelativeReply(string text) {
         return Find(NormalizeSchedule(Words(text),DateTime.Today),"^(?:"+RelativeTime+"|"+Delay+")$").Success;
@@ -91,7 +99,7 @@ static class Language {
     static string NormalizeSchedule(string text,DateTime now) {
         string request=Regex.Replace(text,@"^(?:(?:can|could|would)\s+you\s+)?(?:(?:please|pls|plz)\s+)?(?:set|add|create|schedule)\s+(?:me\s+)?(?:a(?:nother)?\s+|my\s+)?reminder(?:\s+(?:for\s+me\s+)?(?:to|for))?\s+","remind me to ",Options);
         // Route everyday delay phrases through the same clock as "in 5 minutes".
-        request=Regex.Replace(request,@"(?<![+-])(?<![0-9][.,])\b(?:after\s+(?<delay>"+Delay+@")|(?:in\s+)?(?<delay>"+Delay+@")\s+(?:from\s+now|later))(?=\s*(?:$|[.!?,]|to\s+|"+Urgency+"))",
+        request=Regex.Replace(request,DurationStart+@"(?:after\s+(?<delay>"+Delay+@")|(?:in\s+)?(?<delay>"+Delay+@")\s+(?:from\s+now|later))(?=\s*(?:$|[.!?,]|to\s+|"+Urgency+"))",
             m=>"in "+m.Groups["delay"].Value,Options);
         request=Regex.Replace(request,WrittenDate,m=>{
             string month=m.Groups["m"].Value.Substring(0,3);
@@ -132,9 +140,9 @@ static class Language {
         return duration;
     }
     static TimeSpan Duration(string quantity,string unit) {
-        int n;
+        decimal n;
         string amount=quantity.ToLowerInvariant();
-        if (!int.TryParse(amount,out n)) {
+        if (!Decimal.TryParse(amount,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out n)) {
             switch(amount) {
                 case "two": n=2; break;
                 case "three": n=3; break;
@@ -151,13 +159,15 @@ static class Language {
                 default: n=amount.Contains("couple") ? 2 : 1; break;
             }
         }
+        long unitTicks;
         switch (char.ToLowerInvariant(unit[0])) {
-            case 's': return TimeSpan.FromSeconds(n);
-            case 'm': return TimeSpan.FromMinutes(n);
-            case 'h': return TimeSpan.FromHours(n);
-            case 'w': return TimeSpan.FromDays(n*7);
-            default: return TimeSpan.FromDays(n);
+            case 's': unitTicks=TimeSpan.TicksPerSecond; break;
+            case 'm': unitTicks=TimeSpan.TicksPerMinute; break;
+            case 'h': unitTicks=TimeSpan.TicksPerHour; break;
+            case 'w': unitTicks=7*TimeSpan.TicksPerDay; break;
+            default: unitTicks=TimeSpan.TicksPerDay; break;
         }
+        return TimeSpan.FromTicks((long)(n*unitTicks));
     }
     static bool Clock(string token, out TimeSpan time, out string problem) {
         time = TimeSpan.Zero; problem = null;
