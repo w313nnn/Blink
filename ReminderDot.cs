@@ -127,7 +127,8 @@ class ReminderDot : Form {
     bool holdingPet, draggingPet;
     EyeExpression responseExpression;
     DateTime expressionUntil;
-    readonly NotifyIcon tray = new NotifyIcon();
+    readonly ReminderTray tray = new ReminderTray();
+    readonly ReminderChimes chimes;
     Icon trayIcon, waitingIcon;
     ToolStripMenuItem banners;
     Button send, finish, sendReply, messagesButton, acknowledge, snoozeReply, closeChat, upcoming, newReminder;
@@ -180,6 +181,7 @@ class ReminderDot : Form {
 
     public ReminderDot(string dir) {
         dataDirectory = dir;
+        chimes=new ReminderChimes(dataDirectory);
         bool profileUnavailable = false;
         try { profile = PetProfile.Load(dir); }
         catch (Exception) {
@@ -253,7 +255,7 @@ class ReminderDot : Form {
         };
         timer.Interval = 750; timer.Tick += delegate { Poll(); }; timer.Start();
         FormClosed += delegate {
-            quitting = true; CloseAlert(); alertTimer.Dispose(); timer.Dispose(); blink.Dispose(); ReleasePetSurface(); tray.Visible = false; tray.Dispose();
+            quitting = true; CloseAlert(); alertTimer.Dispose(); timer.Dispose(); blink.Dispose(); ReleasePetSurface(); tray.Dispose(); chimes.Dispose();
             if (trayIcon != null) trayIcon.Dispose(); if (waitingIcon != null) waitingIcon.Dispose();
             chatMotion.Dispose(); editorMotion.Dispose(); notice.Dispose(); editor.Dispose(); hints.Dispose();
             foreach (var font in fonts.Values) font.Dispose();
@@ -388,6 +390,7 @@ class ReminderDot : Form {
             } catch (Exception e) { ShowEditor(); Say("I couldn’t save the notification setting. " + e.Message); }
         };
         menu.Items.Add(banners);
+        menu.Items.Add(chimes.BuildMenu(error=>{ ShowEditor(); Say("I couldn’t save the reminder sound. "+error); }));
         menu.Items.Add("Customize pet",null,(s,e) => Customize());
         var toggle = new ToolStripMenuItem("Hide pet");
         toggle.Click += delegate { TogglePet(); };
@@ -403,12 +406,12 @@ class ReminderDot : Form {
         menu.Items.Add("Quit Blink",null,(s,e) => { quitting = true; Close(); });
         ContextMenuStrip = menu;
         menu.Opening += delegate { toggle.Text = petHidden ? "Show pet" : "Hide pet"; };
-        tray.Text = "Blink · desktop reminders"; tray.ContextMenuStrip = menu;
-        tray.DoubleClick += delegate { OpenInbox(); };
+        tray.Text = "Blink · desktop reminders"; tray.Menu = menu;
+        tray.Open += delegate { OpenInbox(); };
         alertTimer.Tick+=AlertTick;
-        tray.BalloonTipShown+=delegate { CloseAlert(); };
-        tray.BalloonTipClicked += delegate { OpenInbox(notifiedMessageId); };
-        tray.Visible = true;
+        tray.NotificationShown+=delegate { CloseAlert(); };
+        tray.NotificationClicked += delegate { OpenInbox(notifiedMessageId); };
+        tray.Show();
     }
     void TogglePet() {
         if (petHidden) { petHidden = false; Show(); RefreshPet(); return; }
@@ -1548,15 +1551,12 @@ class ReminderDot : Form {
             RefreshTasks(focusId); SyncInbox(showIncoming ? due[0].MessageId : null);
             if (banners.Checked) {
                 var newest = due[0]; notifiedMessageId = newest.MessageId;
-                tray.BalloonTipIcon = ToolTipIcon.Info;
-                tray.BalloonTipTitle = profile.Name;
                 string text = newest.Text + (due.Count > 1 ? " You have " + due.Count + " new messages." : "");
-                tray.BalloonTipText = text.Length > 245 ? text.Substring(0,244) + "…" : text;
                 CloseAlert();
                 alertText=text;
                 alertTimer.Interval=1500; alertTimer.Start();
-                System.Media.SystemSounds.Asterisk.Play();
-                tray.ShowBalloonTip(10000);
+                chimes.Play();
+                if(!tray.ShowSilentNotification(profile.Name,text)) AlertTick(this,EventArgs.Empty);
             }
         } catch(Exception e) {
             nextPoll = DateTime.UtcNow.AddMinutes(1);
