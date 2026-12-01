@@ -3,6 +3,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
@@ -15,6 +16,60 @@ class ConversationViewChecks {
         typeof(ReminderDot).GetMethod(name,Member).Invoke(dot,args);
     }
     static void Check(bool condition,string reason) { if (!condition) throw new Exception(reason); }
+
+    static void Reply(ReminderDot dot,string text) {
+        Field<TextBox>(dot,"replyBox").Text=text;
+        var sending=(Task)typeof(ReminderDot).GetMethod("SendThreadReply",Member).Invoke(dot,null);
+        Check(sending.IsCompleted,"A reminder reply should work offline");
+        sending.GetAwaiter().GetResult();
+    }
+
+    static void ClickReminder(ReminderDot dot,string text) {
+        var bubble=Field<Panel>(dot,"messageThread").Controls.Cast<Control>()
+            .Single(control=>control.GetType().Name=="MessageBubble" && control.Text==text);
+        typeof(Control).GetMethod("OnClick",Member).Invoke(bubble,new object[]{EventArgs.Empty});
+    }
+
+    static void CheckCompletionReplies(string folder) {
+        Directory.CreateDirectory(folder);
+        var now=DateTime.UtcNow;
+        var store=new TaskStore(Path.Combine(folder,"tasks.json"));
+        var notes=new TaskItem { Title="Review notes", CheckUtc=now };
+        var water=new TaskItem { Title="Drink water", CheckUtc=now };
+        var report=new TaskItem { Title="Upload report", Submission=true, CheckUtc=now, DeadlineUtc=now.AddDays(1) };
+        store.Save(notes); store.Save(water); store.Save(report);
+        store.TakeDue(now);
+        using(var dot=new ReminderDot(folder)) {
+            dot.Show(); Invoke(dot,"OpenInbox",new object[]{null});
+            ClickReminder(dot,"Reminder: Drink water");
+            var live=Field<TaskStore>(dot,"store");
+            Reply(dot,"I have completed Review notes");
+            Check(live.FindActive(water.Id)!=null && live.FindActive(notes.Id)!=null,"A mismatched title cannot close either task");
+            Reply(dot,"It's done?");
+            Check(live.FindActive(water.Id)!=null && live.History.Last().Text.Contains("mark"),"An uncertain completion asks before closing the task");
+            foreach(string pending in new[]{"Not done yet","I've only finished the first part","Thanks"}) {
+                Reply(dot,pending);
+                Check(live.FindActive(water.Id)!=null && live.Inbox.Any(n=>n.Id==water.Id && n.IsRead),
+                    "An unfinished reply keeps the reminder available and marks it read");
+            }
+            Reply(dot,"I have complete my task");
+            Check(live.FindActive(water.Id)==null && live.FindActive(notes.Id)!=null,"Only the selected reminder's task completes");
+            Check(!File.ReadAllText(live.ChecklistPath).Contains(water.Title),"Completed task leaves the checklist");
+            ClickReminder(dot,"Reminder: Review notes");
+            Reply(dot,"Thank you, and I will do it");
+            Check(live.FindActive(notes.Id)!=null,"A future intention keeps a regular task open");
+            Reply(dot,"Yes, I've taken care of it");
+            Check(live.FindActive(notes.Id)==null,"A paraphrase of completion closes the regular task");
+            ClickReminder(dot,"Reminder: Upload report");
+            Reply(dot,"Thank you, and I will upload it");
+            Check(live.FindActive(report.Id)!=null,"A promise to upload keeps the submission open");
+            Reply(dot,"Thanks, I completed it");
+            Check(live.FindActive(report.Id)!=null && live.History.Last().Text.Contains("Did you submit"),"Completion alone asks about submission");
+            Reply(dot,"Yes");
+            Check(live.FindActive(report.Id)==null,"A confirmed upload completes the submission");
+            dot.Close();
+        }
+    }
 
     static readonly string[] BubbleSamples = {
         "yes", "Got it.", "Got it.", "yes",
@@ -88,6 +143,8 @@ class ConversationViewChecks {
             Check(reply.Text=="My draft","Reopening discarded the draft");
             dot.Close();
         }
+        CheckCompletionReplies(Path.Combine(folder,"completion"));
         Console.WriteLine("Bubble sizing, alignment, wrapping, scroll anchors and per-thread drafts passed");
+        Console.WriteLine("Targeted reminder replies, checklist completion and submission confirmation passed");
     }
 }

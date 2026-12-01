@@ -22,6 +22,18 @@ class OllamaChecks {
             var sub=new TaskItem {Title="Coursework",Submission=true}; tasks.Add(sub);
             fake.Chat="{\"action\":\"done\",\"id\":\""+sub.Id+"\"}";
             Check(Read(request).Action=="ask", "submission completion needs explicit confirmation");
+            var letter=new TaskItem {Title="Post the letter"}; tasks.Add(letter);
+            const string ambiguousReply="That's off my plate";
+            fake.Chat="{\"action\":\"done\",\"id\":\""+letter.Id+"\"}";
+            var proposed=Language.Read(ambiguousReply,clock,tasks,letter,null,null,reminderReply:true).GetAwaiter().GetResult();
+            Check(proposed.Action=="ask" && proposed.Reply.Contains(letter.Title),"a model-only completion asks before changing the checklist");
+            string question="User: "+ambiguousReply+"\nBlink: "+proposed.Reply;
+            Check(Language.Read("yes",clock,tasks,letter,question).GetAwaiter().GetResult().Id==letter.Id &&
+                Language.Read("no",clock,tasks,letter,question).GetAwaiter().GetResult().Action=="ack",
+                "completion confirmation stays tied to the selected reminder");
+            fake.Chat="{\"action\":\"submitted\",\"id\":\""+sub.Id+"\"}";
+            Check(Language.Read(ambiguousReply,clock,tasks,letter,null,null,reminderReply:true).GetAwaiter().GetResult().Action=="ask",
+                "a model reply cannot close another reminder's task");
             fake.Chat="{\"action\":\"edit\",\"id\":\"missing\",\"deadline\":\"2031-01-01 01:00:00\"}";
             Check(Read(request).Action=="ask", "unknown target rejected");
             fake.Chat="{\"action\":\"create\",\"title\":\"Study\",\"check\":\"2001-01-01 12:00:00\"}";

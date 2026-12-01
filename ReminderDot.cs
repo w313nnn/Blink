@@ -895,9 +895,6 @@ class ReminderDot : Form {
             return new ChatPrompt { Context="User: "+tail[1].Text+"\nBlink: "+tail[0].Text };
         return null;
     }
-    static bool LooksLikeReplyAction(string words) {
-        return Regex.IsMatch(words,@"\b(snooze|remind|check again|check in|later|finished|finish|submitted|submit|uploaded|upload|done|completed|draft|exported|working|reschedule|postpone|move|mark|cancel|rename)\b",RegexOptions.IgnoreCase);
-    }
     async Task<bool> SendMessage(string typed = null,ConversationChoice chat = null) {
         string words = (typed ?? input.Text).Trim();
         if (busy || words.Length == 0) return false;
@@ -918,7 +915,10 @@ class ReminderDot : Form {
                 if (chat==null) input.Clear(); return true;
             }
             Intent command = Language.ReminderListQuery(words,DateTime.Now,store.Items);
-            if (command == null && target.Pending && saved == null && !newRequest && !LooksLikeReplyAction(words) && !Language.IsRelativeReply(words)) {
+            if (command == null && target.Pending)
+                command=Language.ReminderProgressReply(words,Get(target.TaskId),store.Items);
+            if (command == null && target.Pending && saved == null && !newRequest &&
+                Regex.IsMatch(words,@"^(?:yes|yep|yeah|no|nope|thanks(?: so much| a lot)?|thank you(?: so much| very much)?|got it|ok(?:ay)?|sure|noted)[.!?]*$",RegexOptions.IgnoreCase)) {
                 var pet = historySnapshot.LastOrDefault(e=>e.MessageId==messageId && e.FromPet);
                 bool submitted = current != null && current.Submission && pet != null &&
                     Regex.IsMatch(words,@"^(?:yes|yep|yeah)[.!]?$",RegexOptions.IgnoreCase) &&
@@ -930,7 +930,8 @@ class ReminderDot : Form {
                 if (saved!=null && Regex.IsMatch(thread,@"^User: (?:snooze|check (?:in )?again|remind me again)",RegexOptions.IgnoreCase) &&
                     Language.IsRelativeReply(words))
                     request = "Snooze " + words;
-                var reading = Language.Read(request,DateTime.Now,store.Items.Where(t=>t.Stage!="done").ToList(),current,thread,profile);
+                var reading = Language.Read(request,DateTime.Now,store.Items.Where(t=>t.Stage!="done").ToList(),
+                    current,thread,profile,reminderReply:target.Pending && !newRequest);
                 if (reading.IsCompleted) command = await reading;
                 else using (chatMotion.BeginBusy(theme,profile.EyeHeight))
                     using (editorMotion.BeginBusy(theme,profile.EyeHeight)) command = await reading;
@@ -974,8 +975,8 @@ class ReminderDot : Form {
                 switch(command.Action) {
                     case "working":
                     case "ack":
-                        reply=command.Action=="working" ? "You’re still working on "+task.Title+"." : "Got it.";
-                        if (answer && task.Id.StartsWith("test-")) { task.Stage="done"; change=task; }
+                        reply=command.Action=="working" ? "You’re still working on "+task.Title+"." : (reply ?? "Got it.");
+                        if (answer && command.Action=="ack" && command.Reply==null && task.Id.StartsWith("test-")) { task.Stage="done"; change=task; }
                         break;
                     case "draft":
                         task.Stage="draft ready"; task.CheckUtc=null; change=task;
@@ -1022,7 +1023,8 @@ class ReminderDot : Form {
             };
         }
         if (answer) {
-            if (!store.Answer(id,words,change,reply)) { SyncInbox(); return false; }
+            bool keepPending=command.Action=="working" || command.Action=="ack";
+            if (!store.Answer(id,words,change,reply,keepPending)) { SyncInbox(); return false; }
         } else store.CommitChat(id,conversation.TaskId,words,reply,change,question);
         if (question!=null) SetExpression(EyeExpression.Confused);
         else if (command.Action=="done" || command.Action=="submitted" || command.Action=="create") SetExpression(EyeExpression.Happy);
@@ -1369,7 +1371,7 @@ class ReminderDot : Form {
         finish.Enabled = canReply; acknowledge.Enabled = canReply; snoozeReply.Enabled = canReply;
         replyBox.Enabled = canType; sendReply.Enabled = canType;
         messageStatus.Text = current == null ? "No reminder messages yet" :
-            current.Pending ? (replying ? "Reading your reply…" : "Waiting for your reply") :
+            current.Pending ? (replying ? "Reading your reply…" : conversationCaption.Text) :
             current.TaskId == GlobalChat ? "Your desktop companion" : "Replied";
         bool styled=renderedTheme!=theme;
         if (contentChanged || geometryChanged || styled) {
@@ -1382,6 +1384,12 @@ class ReminderDot : Form {
             if (geometryChanged || styled || switched || displayed.Count!=renderedRows.Count ||
                 displayed.Where((entry,i)=>!SameEntry(renderedRows[i].Entry,entry)).Any()) {
                 UpdateRows(displayed,grid,geometryChanged,styled,oldScroll,switched || readToEnd);
+            }
+            foreach (var row in renderedRows) {
+                bool canSelect=ReminderFor(row.Entry)!=null;
+                if (row.Bubble.TabStop==canSelect) continue;
+                row.Bubble.SetReplyAvailable(canSelect);
+                hints.SetToolTip(row.Bubble,canSelect ? "Reply to this reminder" : null);
             }
             renderedRevision=inboxRevision; renderedId=id; renderedTheme=theme;
             renderedStart=periodStart; renderedEnd=periodEnd; renderedPage=historyPage;
@@ -1411,6 +1419,11 @@ class ReminderDot : Form {
                     if (pool.Count>0) { row=pool[pool.Count-1]; pool.RemoveAt(pool.Count-1); }
                     else {
                         row=new MessageRow();
+                        var clickableRow=row;
+                        row.Bubble.Click+=delegate {
+                            var reminder=ReminderFor(clickableRow.Entry);
+                            if (reminder!=null && !replying && !busy) OpenInbox(reminder.MessageId);
+                        };
                         messageThread.Controls.Add(row.Stamp); messageThread.Controls.Add(row.Bubble);
                     }
                     next[i]=row;
@@ -1439,7 +1452,27 @@ class ReminderDot : Form {
     sealed class MessageBubble : Label {
         public const TextFormatFlags LayoutFlags=TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix|
             TextFormatFlags.TextBoxControl|TextFormatFlags.NoPadding;
-        public MessageBubble() { SetStyle(ControlStyles.Opaque|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true); }
+        public MessageBubble() {
+            SetStyle(ControlStyles.Opaque|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
+            TabStop=false;
+        }
+        public void SetReplyAvailable(bool available) {
+            SetStyle(ControlStyles.Selectable,available);
+            TabStop=available;
+            Cursor=available ? Cursors.Hand : Cursors.Default;
+            AccessibleRole=available ? AccessibleRole.PushButton : AccessibleRole.StaticText;
+            AccessibleDescription=available ? "Reply to this reminder" : null;
+        }
+        protected override bool IsInputKey(Keys keyData) {
+            return (TabStop && (keyData==Keys.Enter || keyData==Keys.Space)) || base.IsInputKey(keyData);
+        }
+        protected override void OnKeyDown(KeyEventArgs e) {
+            base.OnKeyDown(e);
+            if (TabStop && (e.KeyCode==Keys.Enter || e.KeyCode==Keys.Space)) {
+                e.SuppressKeyPress=true;
+                OnClick(EventArgs.Empty);
+            }
+        }
         protected override void OnPaint(PaintEventArgs e) {
             e.Graphics.Clear(Parent==null ? SystemColors.Window : Parent.BackColor);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -1448,6 +1481,7 @@ class ReminderDot : Form {
             TextRenderer.DrawText(e.Graphics,Text,Font,
                 new Rectangle(Padding.Left,Padding.Top,Width-Padding.Horizontal,Height-Padding.Vertical),
                 ForeColor,LayoutFlags);
+            if (Focused) ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(ClientRectangle,-3,-3),ForeColor,BackColor);
         }
     }
     void ArrangeRow(MessageRow row,ChatEntry entry,int y,ChatGrid grid,bool geometryChanged,bool styled) {
@@ -1524,13 +1558,17 @@ class ReminderDot : Form {
             }
         }
     }
+    Nudge ReminderFor(ChatEntry entry) {
+        return entry!=null && entry.FromPet
+            ? outstanding.FirstOrDefault(n=>n.MessageId==entry.MessageId && n.SentUtc==entry.AtUtc) : null;
+    }
     void ReadVisibleReminders() {
         if (!urgent || !notice.Visible || !notice.ContainsFocus) return;
         var viewed=new HashSet<string>();
         foreach (var row in renderedRows) {
-            if(row.Entry.FromPet && messageThread.ClientRectangle.IntersectsWith(row.Bubble.Bounds)
-                && outstanding.Any(n=>!n.IsRead && n.MessageId==row.Entry.MessageId && n.SentUtc==row.Entry.AtUtc))
-                viewed.Add(row.Entry.MessageId);
+            if(!messageThread.ClientRectangle.IntersectsWith(row.Bubble.Bounds)) continue;
+            var reminder=ReminderFor(row.Entry);
+            if(reminder!=null && !reminder.IsRead) viewed.Add(reminder.MessageId);
         }
         if(viewed.Count==0) return;
         store.MarkRead(viewed);

@@ -31,6 +31,8 @@ If several tasks match, Blink asks which one you mean. To see what’s coming up
 
 Type **open my checklist** or choose **Open checklist file** from the pet’s menu to read your active tasks, deadlines and next reminders. Make changes in the conversation. Blink updates the file and removes a task from the checklist when you mark it done.
 
+Click a reminder message to reply to that task. The chat header shows which task you’re replying to. Say “I’ve finished it” to complete the task and remove it from the checklist. Replies such as “I’ll do it” and “still working on it” keep it open. If Blink is unsure whether the work is finished, it asks for clarification.
+
 ## Track an assignment
 
 > My OS report PDF is due in 3 days. Check in with me in 2 hours.

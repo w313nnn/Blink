@@ -240,7 +240,7 @@ public sealed partial class TaskStore {
         return Answer(messageId,reply,changed,null);
     }
 
-    public bool Answer(string messageId,string reply,TaskItem changed,string petResponse) {
+    public bool Answer(string messageId,string reply,TaskItem changed,string petResponse,bool keepPending=false) {
         if (String.IsNullOrWhiteSpace(reply)) throw new ArgumentException("Enter a reply.", "reply");
         lock (gate) {
             var original = data.Inbox.FirstOrDefault(n => n.MessageId == messageId);
@@ -249,7 +249,11 @@ public sealed partial class TaskStore {
                 throw new ArgumentException("The reply belongs to a different task.", "changed");
             var next = data.Copy();
             if (changed != null) Put(next,changed);
-            next.Inbox.RemoveAll(n => n.MessageId == messageId);
+            if(keepPending && changed==null) {
+                var read=original.Copy();
+                read.IsRead=true;
+                next.Inbox[next.Inbox.IndexOf(original)]=read;
+            } else next.Inbox.RemoveAll(n => n.MessageId == messageId);
             next.Questions.Remove(messageId);
             AppendExchange(next,messageId,original.Id,reply,petResponse);
             Commit(next);
