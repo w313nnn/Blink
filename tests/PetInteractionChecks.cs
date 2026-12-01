@@ -46,7 +46,7 @@ class PetInteractionChecks {
             pet.LeavePet();
             Check(Face(pet)==EyeExpression.Exhausted,"idle character's contextual eyes");
             pet.EnterPet();
-            Check(Face(pet)==EyeExpression.Happy,"pointer enters the pet");
+            Check(Face(pet)==EyeExpression.SoftSmile,"calm pet smiles gently when the pointer enters");
             MouseButton(pet,true);
             Check(pet.Capture && Face(pet)==EyeExpression.Surprised,"pickup changes expression immediately");
             var start=pet.Location;
@@ -56,7 +56,7 @@ class PetInteractionChecks {
             Check(Face(pet)==EyeExpression.Surprised,"held pet stays surprised beyond its original hover area");
             Check(!notice.Visible,"drag leaves conversation closed");
             MouseButton(pet,false);
-            Check(!pet.Capture && Face(pet)==EyeExpression.Happy && !notice.Visible,"release over pet settles to happy without opening chat");
+            Check(!pet.Capture && Face(pet)==EyeExpression.SoftSmile && !notice.Visible,"release over pet settles to a gentle smile without opening chat");
             pet.LeavePet();
             Check(Face(pet)==EyeExpression.Exhausted,"leaving restores contextual eyes");
             pet.EnterPet();

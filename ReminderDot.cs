@@ -122,6 +122,9 @@ class ReminderDot : Form {
     readonly System.Diagnostics.Stopwatch petClock = new System.Diagnostics.Stopwatch();
     PetSurface petSurface;
     long nextPetSurfaceAttempt;
+    long nextMotionPreferenceCheck, lastAvatarFrame;
+    bool animatePet=true;
+    double petBlinkPhase=-1;
     Size petRegionSize;
     bool petRegionWaiting;
     bool holdingPet, draggingPet;
@@ -332,14 +335,12 @@ class ReminderDot : Form {
         PaintPetFrame();
     }
     EyeExpression CurrentExpression() {
-        if (responseExpression != EyeExpression.Neutral && DateTime.UtcNow < expressionUntil) return responseExpression;
-        if (urgent) return EyeExpression.Confused;
-        if (String.Equals(profile.Character,"Sleepy",StringComparison.OrdinalIgnoreCase)) return EyeExpression.Exhausted;
-        return EyeExpression.Neutral;
+        if (responseExpression != EyeExpression.Neutral && DateTime.UtcNow < expressionUntil) return profile.Reaction(responseExpression);
+        return urgent ? profile.Reaction(EyeExpression.Confused) : profile.RestingExpression;
     }
     EyeExpression DesktopExpression() {
         if (holdingPet) return EyeExpression.Surprised;
-        if (hovering) return EyeExpression.Happy;
+        if (hovering) return profile.HoverExpression;
         return CurrentExpression();
     }
     void SetExpression(EyeExpression expression) {
@@ -351,16 +352,27 @@ class ReminderDot : Form {
         if (!IsHandleCreated || !Visible || profile==null || IsDisposed || ClientSize.Width<1) return;
         long elapsed=petClock.ElapsedMilliseconds;
         if (elapsed<nextPetSurfaceAttempt) return;
+        if (elapsed>=nextMotionPreferenceCheck) {
+            bool allowed=ConversationMotion.WindowsAnimationsEnabled();
+            if (animatePet!=allowed && avatar.Visible) avatar.Invalidate();
+            animatePet=allowed;
+            nextMotionPreferenceCheck=elapsed+2000;
+        }
+        if (animatePet && avatar.Visible && elapsed-lastAvatarFrame>=65) {
+            avatar.Invalidate();
+            lastAvatarFrame=elapsed;
+        }
         int pixels=ClientSize.Width;
         try {
             if (petSurface==null || petSurface.Pixels!=pixels) {
                 ReleasePetSurface(); petSurface=new PetSurface(pixels);
             }
-            double phase=(elapsed % (profile.BlinkIntervalMs+240) - profile.BlinkIntervalMs)/240.0;
-            int interval = holdingPet || hovering || phase > -.5 ? 15 : 30;
+            petBlinkPhase=animatePet ? (elapsed % (profile.BlinkIntervalMs+240) - profile.BlinkIntervalMs)/240.0 : -1;
+            int interval = !animatePet ? 100 : (holdingPet || hovering || petBlinkPhase > -.5 ? 15 : 30);
             if (blink.Interval != interval) blink.Interval = interval;
-            eyesClosed=phase>.3 && phase<.7;
-            if (petSurface.Present(Handle,profile.GetColor(),urgent,hovering,draggingPet,busy,profile.EyeHeight,elapsed/1000.0,phase,DesktopExpression())) return;
+            eyesClosed=petBlinkPhase>.3 && petBlinkPhase<.7;
+            if (petSurface.Present(Handle,profile.GetColor(),urgent,hovering,draggingPet,busy,profile.EyeHeight,
+                elapsed/1000.0,petBlinkPhase,DesktopExpression(),animatePet ? profile.AnimationLevel : 0)) return;
         } catch (System.ComponentModel.Win32Exception) {
             // A native bitmap or device context may be unavailable until Windows frees resources.
         } catch (ExternalException) {
@@ -724,32 +736,57 @@ class ReminderDot : Form {
             dialog.StartPosition = owner==null || owner==this ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent;
             dialog.FormBorderStyle = FormBorderStyle.FixedDialog; dialog.BackColor = theme.Canvas;
             dialog.ShowInTaskbar = false; dialog.MaximizeBox = false; dialog.MinimizeBox = false;
-            dialog.TopMost = true; dialog.ClientSize = PanelSize(357,487);
+            dialog.TopMost = true;
+            var desiredSize=PanelSize(357,568);
+            int availableHeight=Math.Max(260,Screen.FromControl(owner ?? this).WorkingArea.Height-72);
+            dialog.AutoScroll=true;
+            dialog.ClientSize=new Size(desiredSize.Width+(desiredSize.Height>availableHeight ? SystemInformation.VerticalScrollBarWidth : 0),
+                Math.Min(desiredSize.Height,availableHeight));
             Caption(dialog,"Pet name",16,9,320,20,10,true);
             var name = new TextBox { AccessibleName = "Pet name", Text = profile.Name, MaxLength = 32 };
             BoundsInUnits(name,16,32,325,26); dialog.Controls.Add(name);
             Caption(dialog,"Characteristic",16,66,320,20,10,true);
             var trait = new ComboBox { AccessibleName = "Characteristic", MaxLength = 160 };
-            trait.Items.AddRange(new string[] { "Curious","Sleepy","Energetic" });
+            trait.Items.AddRange(new string[] { "Curious","Sleepy","Energetic","Gentle" });
             trait.Text = profile.Character; BoundsInUnits(trait,16,90,325,27); dialog.Controls.Add(trait);
             Caption(dialog,"Personality",16,127,320,20,10,true);
             var tone = Choose(dialog,"Personality",150,PetProfile.Personalities,profile.Personality);
-            Caption(dialog,"Pet and chat color",16,187,320,20,10,true);
+            Caption(dialog,"Emoji and kaomoji",16,187,320,20,10,true);
+            var emoji = Choose(dialog,"Emoji and kaomoji",210,PetProfile.EmojiChoices,profile.EmojiChoice);
+            Caption(dialog,"Pet and chat color",16,247,320,20,10,true);
             const int paletteWidth=325, swatchGap=5;
-            var choices = new Panel { AccessibleName="Appearance" }; BoundsInUnits(choices,16,211,paletteWidth,68); dialog.Controls.Add(choices);
-            var preview = new Panel { AccessibleName="Chat color preview" }; BoundsInUnits(preview,16,288,325,52); dialog.Controls.Add(preview);
-            var samplePet=Caption(preview,"How’s the report going?",8,6,165,28,9,false);
-            var sampleUser=Caption(preview,"Still working",201,18,113,27,9,false);
+            var choices = new Panel { AccessibleName="Appearance" }; BoundsInUnits(choices,16,271,paletteWidth,68); dialog.Controls.Add(choices);
+            var preview = new Panel { AccessibleName="Personality and color preview" }; BoundsInUnits(preview,16,349,325,72); dialog.Controls.Add(preview);
+            var portrait = new Panel { AccessibleName="Preview pet expression" };
+            BoundsInUnits(portrait,4,25,42,42); preview.Controls.Add(portrait);
+            var samplePet=Caption(preview,"",53,35,243,30,9,false);
+            var sampleUser=Caption(preview,"Remind me to read at 4:30 PM",124,3,196,26,9,false);
+            samplePet.AccessibleName="Preview Blink’s reply";
             samplePet.TextAlign=sampleUser.TextAlign=ContentAlignment.MiddleCenter;
             var previewMotion=new ConversationMotion(dialog,preview);
             var previewTheme=theme;
+            var sampleProfile=profile.Copy();
+            portrait.Paint+=(s,e)=>PetArtwork.Draw(e.Graphics,portrait.ClientRectangle,previewTheme.Coat,false,
+                false,false,false,sampleProfile.EyeHeight,sampleProfile.RestingExpression);
+            Action showPersonality=()=>{
+                sampleProfile.Personality=(string)tone.SelectedItem;
+                sampleProfile.Character=trait.Text.Trim();
+                sampleProfile.EmojiChoice=(string)emoji.SelectedItem;
+                samplePet.Text=sampleProfile.StyleResponse("Saved. Read at 4:30 PM.","create");
+                portrait.Invalidate();
+            };
             Action<PetTheme> showPreview = colors => {
                 ApplyTheme(dialog,colors);
                 preview.BackColor=colors.Canvas; samplePet.BackColor=colors.Incoming; sampleUser.BackColor=colors.Outgoing;
+                portrait.BackColor=colors.Canvas;
                 samplePet.ForeColor=sampleUser.ForeColor=colors.Ink; choices.Invalidate(true);
                 if (dialog.Visible && previewTheme!=colors) previewMotion.Transition(previewTheme,colors,profile.EyeHeight);
                 previewTheme=colors;
+                showPersonality();
             };
+            tone.SelectedIndexChanged+=delegate { showPersonality(); };
+            emoji.SelectedIndexChanged+=delegate { showPersonality(); };
+            trait.TextChanged+=delegate { showPersonality(); };
             string selectedColor=profile.Appearance;
             for (int i=0;i<PetProfile.Appearances.Length;i++) {
                 string colorName=PetProfile.Appearances[i];
@@ -761,18 +798,19 @@ class ReminderDot : Form {
                 option.Checked=colorName==selectedColor;
                 option.CheckedChanged+=delegate { if (option.Checked) { selectedColor=colorName; showPreview(colors); } };
             }
-            Caption(dialog,"Pet size",16,347,320,20,10,true);
-            var petSize = Choose(dialog,"Pet size",370,PetProfile.Sizes,profile.SizeChoice);
-            var error = Caption(dialog,"",16,401,325,32,9,false);
-            var cancel = ButtonAt(dialog,"Cancel",145,437,90,32,() => dialog.Close(),false);
+            Caption(dialog,"Pet size",16,430,320,20,10,true);
+            var petSize = Choose(dialog,"Pet size",453,PetProfile.Sizes,profile.SizeChoice);
+            var error = Caption(dialog,"",16,484,325,32,9,false);
+            var cancel = ButtonAt(dialog,"Cancel",145,522,90,32,() => dialog.Close(),false);
             dialog.CancelButton = cancel;
             var originalTheme=theme;
             bool saved=false;
-            dialog.AcceptButton = ButtonAt(dialog,"Save",244,437,97,32,() => {
+            dialog.AcceptButton = ButtonAt(dialog,"Save",244,522,97,32,() => {
                 if (String.IsNullOrWhiteSpace(name.Text)) { error.Text = "Give your pet a name."; name.Focus(); return; }
                 var updated = profile.Copy();
                 updated.Name = name.Text.Trim(); updated.Character = trait.Text.Trim();
-                updated.Personality = (string)tone.SelectedItem; updated.Appearance = selectedColor;
+                updated.Personality = (string)tone.SelectedItem; updated.EmojiChoice = (string)emoji.SelectedItem;
+                updated.Appearance = selectedColor;
                 updated.SizeChoice = (string)petSize.SelectedItem;
                 try {
                     updated.Save(dataDirectory); profile = updated; ApplyProfile();
@@ -908,6 +946,24 @@ class ReminderDot : Form {
         var current = Get(selection);
         busy = true; send.Enabled = false; RefreshPet();
         try {
+            var updated=profile.Copy();
+            string preferenceReply;
+            if (updated.TryChatPreference(words,out preferenceReply)) {
+                updated.Save(dataDirectory);
+                profile=updated;
+                ApplyProfile();
+                try {
+                    store.CommitChat(messageId,target.TaskId,words,preferenceReply,null,ReadQuestion(messageId));
+                } catch (IOException) {
+                    Say(preferenceReply+" The latest reply could not be added to chat history.");
+                    if (chat!=null) messageStatus.Text="Preferences saved. Chat history is unavailable.";
+                    return true;
+                }
+                SetExpression(EyeExpression.Happy);
+                Line("You",words); Say(preferenceReply); SyncAfterChat(messageId);
+                if (chat==null) input.Clear();
+                return true;
+            }
             if (ChecklistOpenRequest(words)) {
                 string error;
                 string result=TryOpenChecklist(out error)?"Opened your checklist at "+store.ChecklistPath+".":error;
@@ -1022,6 +1078,7 @@ class ReminderDot : Form {
                 SelectedTaskId=command.Id ?? selection
             };
         }
+        reply=profile.StyleResponse(reply,command.Action);
         if (answer) {
             bool keepPending=command.Action=="working" || command.Action=="ack";
             if (!store.Answer(id,words,change,reply,keepPending)) { SyncInbox(); return false; }
@@ -1055,7 +1112,7 @@ class ReminderDot : Form {
                 break;
             default: return;
         }
-        if (Persist(t)) { SyncInbox(); respond(reply); }
+        if (Persist(t)) { SyncInbox(); respond(profile.StyleResponse(reply,action)); }
     }
     sealed class ConversationChoice {
         public string MessageId, TaskId;
@@ -1071,7 +1128,12 @@ class ReminderDot : Form {
         avatar.FlatStyle=FlatStyle.Flat; avatar.FlatAppearance.BorderSize=0; avatar.UseVisualStyleBackColor=false;
         avatar.AccessibleName="Customize pet"; avatar.Cursor=Cursors.Hand;
         hints.SetToolTip(avatar,"Customize pet"); avatar.Click+=(s,e)=>Customize();
-        avatar.Paint += (s,e) => PetArtwork.Draw(e.Graphics,avatar.ClientRectangle,profile.GetColor(),urgent,false,false,false,profile.EyeHeight,CurrentExpression());
+        avatar.Paint += (s,e) => {
+            int size=Math.Min(avatar.Width,avatar.Height);
+            if (size<=0) return;
+            PetArtwork.DrawAnimated(e.Graphics,size,profile.GetColor(),urgent,false,false,busy,profile.EyeHeight,
+                petClock.Elapsed.TotalSeconds,petBlinkPhase,CurrentExpression(),animatePet ? profile.AnimationLevel : 0);
+        };
         noticeName = Caption(notice,profile.Name,61,8,255,28,14,true);
         noticeName.AutoEllipsis = true;
         closeChat = ButtonAt(notice,"×",344,13,30,30,() => notice.Hide(),false);

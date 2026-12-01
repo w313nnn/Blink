@@ -72,9 +72,9 @@ public sealed class HistoryWindow {
     }
 }
 
-public sealed class PetProfile {
+public sealed partial class PetProfile {
     public const string DefaultName = "Blink";
-    public static readonly string[] Personalities = { "Calm", "Playful", "Direct" };
+    public static readonly string[] Personalities = { "Calm", "Playful", "Curious", "Clever", "Direct" };
     public static readonly string[] Appearances = { "Red", "Orange", "Yellow", "Green", "Blue", "Purple" };
     public static readonly string[] Sizes = { "Small", "Medium" };
     public static readonly string[] HistoryPeriods = { "Monthly", "6 months", "Yearly" };
@@ -120,37 +120,50 @@ public sealed class PetProfile {
     public Color GetColor() { return GetTheme().Coat; }
     public int BlinkIntervalMs {
         get {
-            if (String.Equals(Character,"Sleepy",StringComparison.OrdinalIgnoreCase)) return 3300;
-            if (String.Equals(Character,"Energetic",StringComparison.OrdinalIgnoreCase)) return 2400;
-            return 5000;
+            int interval = Personality=="Playful" ? 2400 : Personality=="Curious" ? 3600 : 5100;
+            if (HasTrait("Sleepy") || HasTrait("Gentle")) return interval+900;
+            if (HasTrait("Energetic")) return Math.Max(1700,interval-800);
+            return interval;
         }
     }
     public int EyeHeight {
         get {
-            if (String.Equals(Character,"Sleepy",StringComparison.OrdinalIgnoreCase)) return 7;
-            if (String.Equals(Character,"Energetic",StringComparison.OrdinalIgnoreCase)) return 15;
+            if (HasTrait("Sleepy")) return 7;
+            if (HasTrait("Gentle")) return 10;
+            if (HasTrait("Energetic")) return 15;
             return 13;
         }
     }
     public string Greeting() {
-        if (Personality == "Playful") return "Hi, I’m " + Name + "! What are we working on together?";
-        if (Personality == "Direct") return Name + " here. Give me a task and a time.";
-        return "I’m " + Name + ". What would you like me to remember?";
+        if (Personality == "Playful") return StyleResponse("Hi, I’m " + Name + "! What are we working on together?","greeting");
+        if (Personality == "Curious") return StyleResponse("I’m " + Name + ". What’s on your mind?","greeting");
+        if (Personality == "Clever") return StyleResponse("I’m " + Name + ". What should we plan first?","greeting");
+        if (Personality == "Direct") return StyleResponse(Name + " here. Give me a task and a time.","greeting");
+        return StyleResponse("I’m " + Name + ". What would you like me to remember?","greeting");
     }
     public string Voice(string kind, string title, string time, bool submission) {
+        return StyleResponse(ReminderText(kind,title,time,submission),kind);
+    }
+    string ReminderText(string kind,string title,string time,bool submission) {
         if (kind == "test") {
             if (Personality == "Playful") return "Psst, it’s me! Can you text me back so I know this worked?";
+            if (Personality == "Curious") return "I’m curious. Did the ten-second reminder reach you?";
+            if (Personality == "Clever") return "The ten-second reminder is here. Did the alert show up?";
             if (Personality == "Direct") return "Ten seconds are up. Did you get my message?";
             return "It’s been ten seconds. Did my message reach you?";
         }
         if (kind == "check-in") {
             if (Personality == "Playful") return "Hey, how’s “" + title + "” coming along? Still working on it?";
+            if (Personality == "Curious") return "How are you getting on with “" + title + "”? What’s left to do?";
+            if (Personality == "Clever") return "Time to check “" + title + "”. What’s the next step?";
             if (Personality == "Direct") return "Checking in on “" + title + "”. How far did you get?";
             return "How’s “" + title + "” going? I said I’d check in with you.";
         }
         string due = title + (String.IsNullOrWhiteSpace(time) ? " is due." : " is due " + time + ".");
         if (Personality == "Direct") return due + (submission ? " Have you submitted it?" : " Is it done?");
         if (Personality == "Playful") return (kind == "warning" ? "A little heads-up! " : "Time check! ") + due + (submission ? " Did the upload go through?" : " How are you getting on?");
+        if (Personality == "Curious") return due + (submission ? " I’m curious. Did the upload go through?" : " What’s left to do?");
+        if (Personality == "Clever") return due + (submission ? " Have you submitted the final version?" : " Is there one more step to finish?");
         return due + (submission ? " Did you manage to submit it?" : " How’s it going?");
     }
 
@@ -165,6 +178,7 @@ public sealed class PetProfile {
         object value;
         if (fields.TryGetValue("HistoryStartDay",out value) && !(value is int)) fields.Remove("HistoryStartDay");
         if (fields.TryGetValue("HistoryPeriod",out value) && !(value is string)) fields.Remove("HistoryPeriod");
+        if (fields.TryGetValue("EmojiChoice",out value) && !(value is string)) fields.Remove("EmojiChoice");
         var profile = serializer.ConvertToType<PetProfile>(fields);
         profile.Validate();
         return profile;
@@ -191,7 +205,7 @@ public sealed class PetProfile {
         string path = ProfilePath(dir);
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try {
-            var fields = new { Name, Character, Personality, Appearance, SizeChoice, HistoryPeriod, HistoryStartDay };
+            var fields = new { Name, Character, Personality, EmojiChoice, Appearance, SizeChoice, HistoryPeriod, HistoryStartDay };
             File.WriteAllText(temp,new JavaScriptSerializer().Serialize(fields),new UTF8Encoding(false));
             if (File.Exists(path)) File.Replace(temp,path,null);
             else File.Move(temp,path);

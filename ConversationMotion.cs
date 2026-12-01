@@ -115,7 +115,7 @@ internal sealed class ConversationMotion : Control {
 
     [DllImport("user32.dll", EntryPoint="SystemParametersInfoW")]
     static extern bool SystemParametersInfo(uint action, uint parameter, out int enabled, uint flags);
-    static bool WindowsAnimationsEnabled() {
+    internal static bool WindowsAnimationsEnabled() {
         int enabled;
         return SystemParametersInfo(0x1042, 0, out enabled, 0) && enabled != 0;
     }

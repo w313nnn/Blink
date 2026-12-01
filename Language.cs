@@ -620,9 +620,9 @@ static class Language {
                 var result=serializer.Deserialize<Dictionary<string,string>>(await ChatJson(model,instruction,data,limit.Token));
                 string choice;
                 if(result!=null && result.TryGetValue("opening",out choice)) {
-                    if(choice=="curious") opening="Let’s see. ";
-                    if(choice=="playful") opening="Psst! ";
-                    if(choice=="warm") opening="I’m here. ";
+                    if(choice=="curious" && profile.Personality=="Curious") opening="Let’s see. ";
+                    if(choice=="playful" && profile.Personality=="Playful") opening="Psst! ";
+                    if(choice=="warm" && profile.Personality=="Calm") opening="I’m here. ";
                 }
             }
         } catch(Exception) { /* The original reply remains usable without a style choice. */ }

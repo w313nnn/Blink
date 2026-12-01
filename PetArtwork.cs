@@ -6,7 +6,7 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-public enum EyeExpression { Neutral, Happy, Sad, Confused, Exhausted, Surprised }
+public enum EyeExpression { Neutral, Happy, Sad, Confused, Exhausted, Surprised, SoftSmile, Wink, Curious, Realized, Focused }
 
 public static class PetArtwork {
     // Coordinates for both the visible silhouette and the optional window hit region.
@@ -65,20 +65,23 @@ public static class PetArtwork {
     // Each pose is rasterized just once. Subpixel breathing is applied to a high-resolution
     // source, so moving the pet's face never requires recomputing the gradients.
     public static void DrawAnimated(Graphics g,int pixels,Color coat,bool waiting,bool hovering,bool dragging,
-        bool busy,int eyeHeight,double seconds,double blinkCycle,EyeExpression expression = EyeExpression.Neutral) {
-        DrawBlended(g,pixels,coat,waiting,hovering,dragging,busy,eyeHeight,seconds,blinkCycle,expression,null,coat,0);
+        bool busy,int eyeHeight,double seconds,double blinkCycle,EyeExpression expression = EyeExpression.Neutral,double activity = 1) {
+        DrawBlended(g,pixels,coat,waiting,hovering,dragging,busy,eyeHeight,seconds,blinkCycle,expression,null,coat,0,activity);
     }
 
     internal static void DrawBlended(Graphics g,int pixels,Color coat,bool waiting,bool hovering,bool dragging,
-        bool busy,int eyeHeight,double seconds,double blinkCycle,EyeExpression expression,CoatBlend fade,Color nextCoat,double amount) {
-        double breath = (1 - Math.Cos(seconds * 2 * Math.PI / (waiting ? 2.8 : 4.2))) * .5;
+        bool busy,int eyeHeight,double seconds,double blinkCycle,EyeExpression expression,CoatBlend fade,Color nextCoat,double amount,double activity = 1) {
+        double pace=activity>1 ? .85 : 1;
+        double breath = (1 - Math.Cos(seconds * 2 * Math.PI / ((waiting ? 2.8 : 4.2)*pace))) * .5 * activity;
         double elapsed = blinkCycle % 1.0;
         int lid = elapsed < 0 ? 0 : (int)Math.Round(8 * Math.Sin(Math.PI * elapsed));
         float height = (float)(pixels * (.963 + .023*breath));
-        float width = (float)(pixels * (.985 - .009*breath));
-        float y = pixels-height-(float)(pixels*.012*breath);
+        float sway=(float)(pixels*.028*Math.Max(0,activity-1));
+        float width = (float)(pixels * (.985 - .009*breath))-2*sway;
+        float y = Math.Max(0,pixels-height-(float)(pixels*.012*breath));
         if (dragging) { height *= .976f; width = Math.Min(pixels,width*1.012f); }
-        var dest = new RectangleF((pixels-width)/2,y,width,height);
+        float x=(pixels-width)/2+(dragging ? 0 : sway*(float)Math.Sin(seconds*Math.PI));
+        var dest = new RectangleF(x,y,width,height);
         lock (frames) {
             var key = new FrameKey { Pixels=pixels*2, Color=coat.ToArgb(), Waiting=waiting, Hover=hovering,
                 Closed=lid==8, Busy=busy, EyeHeight=eyeHeight, Lid=lid, Expression=expression };
@@ -234,21 +237,40 @@ public static class PetArtwork {
     static void DrawEye(Graphics g,float x,float y,float h,Color eye,EyeExpression expression,bool left) {
         float w = 12.5f;
         float middle = y + h/2;
+        if (expression == EyeExpression.Wink) expression=left ? EyeExpression.Happy : EyeExpression.Neutral;
         if (expression == EyeExpression.Surprised) {
             w = 17;
             x -= 2.25f;
             middle -= 2;
             h = Math.Min(30,h*1.18f);
         }
-        if (expression == EyeExpression.Happy) {
-            float rise = Math.Min(8, h*.42f);
-            using (var pen = new Pen(eye,4.4f)) {
+        if (expression == EyeExpression.Happy || expression == EyeExpression.SoftSmile) {
+            bool smiling=expression==EyeExpression.Happy;
+            float rise = Math.Min(smiling ? 8 : 4.5f, h*(smiling ? .42f : .28f));
+            if (!smiling) middle-=1.5f;
+            using (var pen = new Pen(eye,smiling ? 4.4f : 4f)) {
                 pen.StartCap = pen.EndCap = LineCap.Round;
                 g.DrawBezier(pen,x,middle+rise/2,x+w*.25f,middle-rise,x+w*.75f,middle-rise,x+w,middle+rise/2);
             }
             return;
         }
         if (expression == EyeExpression.Exhausted) h = Math.Max(3.5f,h*.43f);
+        if (expression == EyeExpression.Curious) {
+            x+=left ? 2 : 3;
+            middle-=left ? 2 : 5;
+            h*=left ? .82f : 1.08f;
+        }
+        if (expression == EyeExpression.Realized) {
+            w=17;
+            x-=2;
+            middle-=3;
+            h*=.94f;
+        }
+        if (expression == EyeExpression.Focused) {
+            w=11;
+            middle+=1.5f;
+            h*=.78f;
+        }
         if (expression == EyeExpression.Confused) {
             middle += left ? 1.8f : -3.2f;
             if (left) h *= .68f;
@@ -258,6 +280,8 @@ public static class PetArtwork {
             g.TranslateTransform(x+w/2,middle);
             if (expression == EyeExpression.Sad) g.RotateTransform(left ? 23 : -23);
             if (expression == EyeExpression.Confused && left) g.RotateTransform(-13);
+            if (expression == EyeExpression.Curious) g.RotateTransform(-8);
+            if (expression == EyeExpression.Focused) g.RotateTransform(left ? 8 : -8);
             if (expression == EyeExpression.Surprised && h > 8) {
                 using (var rim = new Pen(eye,1.6f)) {
                     g.FillEllipse(Brushes.Ivory,-w/2,-h/2,w,h);
@@ -337,9 +361,9 @@ internal sealed class PetSurface : IDisposable {
         } catch { Dispose(); throw; }
     }
 
-    public bool Present(IntPtr window,Color coat,bool waiting,bool hovering,bool dragging,bool busy,int eyeHeight,double seconds,double blinkCycle,EyeExpression expression = EyeExpression.Neutral) {
+    public bool Present(IntPtr window,Color coat,bool waiting,bool hovering,bool dragging,bool busy,int eyeHeight,double seconds,double blinkCycle,EyeExpression expression = EyeExpression.Neutral,double activity = 1) {
         graphics.Clear(Color.Transparent);
-        PetArtwork.DrawAnimated(graphics,Pixels,coat,waiting,hovering,dragging,busy,eyeHeight,seconds,blinkCycle,expression);
+        PetArtwork.DrawAnimated(graphics,Pixels,coat,waiting,hovering,dragging,busy,eyeHeight,seconds,blinkCycle,expression,activity);
         graphics.Flush(FlushIntention.Sync);
         var size=new Size(Pixels,Pixels); var origin=Point.Empty;
         var blend=new AlphaBlend {Opacity=255,Format=1};

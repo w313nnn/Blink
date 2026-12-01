@@ -112,13 +112,41 @@ class ProfileChecks {
         var read=PetProfile.Load(first);
         Check(read.Name=="Pip" && read.Personality=="Playful" && read.Appearance=="Purple" && read.Character==changed.Character,"name, voice, appearance and characteristic survive restart");
         Check(PetProfile.Load(second).Name==defaults.Name,"separate profiles for distinct data directories");
+        Check(PetProfile.Personalities.SequenceEqual(new[]{"Calm","Playful","Curious","Clever","Direct"}),"five personalities are selectable");
+        var playful=new PetProfile {Personality="Playful"};
+        var calm=new PetProfile {Personality="Calm"};
+        var curious=new PetProfile {Personality="Curious"};
+        var clever=new PetProfile {Personality="Clever"};
+        const string scheduled="Saved. Read notes · Check-in Wed 2 Dec 2026, 4:15 PM";
+        Check(playful.StyleResponse(scheduled,"create").Contains(scheduled) && playful.StyleResponse(scheduled,"create")!=scheduled,
+            "playful replies decorate the schedule without changing the facts");
+        Check(playful.StyleResponse("Completed: Read notes.","done").Contains("＾"),"playful completion uses a kaomoji");
+        Check(calm.StyleResponse(scheduled,"create")==scheduled && calm.AnimationLevel<playful.AnimationLevel &&
+            calm.BlinkIntervalMs>playful.BlinkIntervalMs,"calm voice and cadence are understated");
+        Check(curious.RestingExpression==EyeExpression.Curious && curious.Reaction(EyeExpression.Happy)==EyeExpression.Realized &&
+            clever.RestingExpression==EyeExpression.Focused,"curious and clever each have distinct eyes");
+        string preference;
+        Check(!playful.TryChatPreference("remind me to use fewer emojis in 15s",out preference) &&
+            playful.EmojiChoice=="By personality","task wording cannot change preferences");
+        Check(playful.TryChatPreference("Could you use fewer emojis?",out preference) && playful.EmojiChoice=="Less" &&
+            playful.StyleResponse(scheduled,"create")==scheduled,"a chat preference immediately reduces decorations");
+        Check(playful.TryChatPreference("I'd like you to be a little calmer",out preference) && playful.Personality=="Calm",
+            "a conversational style request sets the personality");
+        Check(playful.TryChatPreference("I hope you are more playful",out preference) && playful.Personality=="Playful",
+            "a preference can be expressed as a wish");
+        Check(playful.TryChatPreference("Please be more curious and stop using emoji",out preference) &&
+            playful.Personality=="Curious" && playful.EmojiChoice=="Off","combined requests update both preferences");
+        playful.Save(second);
+        var preferenceReload=PetProfile.Load(second);
+        Check(preferenceReload.Personality=="Curious" && preferenceReload.EmojiChoice=="Off",
+            "chat preferences survive restart");
         foreach(var kind in new[]{"check-in","warning","deadline","test"}) {
             var voices=new List<string>();
-            foreach(var personality in new[]{"Calm","Playful","Direct"}) {
+            foreach(var personality in PetProfile.Personalities) {
                 read.Personality=personality;
                 voices.Add(read.Voice(kind,"Network lab","12:30",true));
             }
-            Check(voices.All(t=>!String.IsNullOrWhiteSpace(t)) && voices.Distinct().Count()==3,kind+" has a distinct nudge for each personality");
+            Check(voices.All(t=>!String.IsNullOrWhiteSpace(t)) && voices.Distinct().Count()==5,kind+" has a distinct nudge for each personality");
         }
         foreach(Action<PetProfile> edit in new Action<PetProfile>[] { p=>p.Name="  ",p=>p.Name=new string('x',33),p=>p.Character=new string('y',161),p=>p.Appearance="Neon",p=>p.Personality="Ghost" }) {
             var bad=changed.Copy(); edit(bad);

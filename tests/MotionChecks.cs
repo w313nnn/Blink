@@ -16,7 +16,7 @@ class MotionChecks {
     static void CheckEyes(int size) {
         var eyes=new HashSet<int>();
         using(var neutral=Pose(size,EyeExpression.Neutral,false)) {
-            foreach(EyeExpression mood in new[]{EyeExpression.Neutral,EyeExpression.Happy,EyeExpression.Sad,EyeExpression.Confused,EyeExpression.Exhausted,EyeExpression.Surprised}) {
+            foreach(EyeExpression mood in Enum.GetValues(typeof(EyeExpression))) {
                 using(var frame=Pose(size,mood,false)) {
                     int signature=19;
                     for(int y=0;y<size;y++) for(int x=0;x<size;x++) {
@@ -37,7 +37,7 @@ class MotionChecks {
                 }
             }
         }
-        Console.WriteLine("PASS: six distinct eye expressions and a clear lower face at "+size+" pixels.");
+        Console.WriteLine("PASS: "+eyes.Count+" distinct eye expressions and a clear lower face at "+size+" pixels.");
     }
     static void Main() {
         CheckEyes(44);

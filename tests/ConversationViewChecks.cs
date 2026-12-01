@@ -67,6 +67,19 @@ class ConversationViewChecks {
             Check(live.FindActive(report.Id)!=null && live.History.Last().Text.Contains("Did you submit"),"Completion alone asks about submission");
             Reply(dot,"Yes");
             Check(live.FindActive(report.Id)==null,"A confirmed upload completes the submission");
+            Reply(dot,"Could you be more playful?");
+            Check(PetProfile.Load(folder).Personality=="Playful","A chat request saves the personality");
+            Reply(dot,"Remind me to stretch in 20 minutes");
+            Check(live.History.Last().Text.Contains("Saved.") && live.History.Last().Text.Contains("✨"),"Playful style reaches ordinary offline chat replies");
+            Reply(dot,"Please be calmer and use fewer emojis");
+            var savedStyle=PetProfile.Load(folder);
+            Check(savedStyle.Personality=="Calm" && savedStyle.EmojiChoice=="Less","Both preferences save in one chat request");
+            Reply(dot,"Remind me to tidy my desk");
+            string canonical=live.Question("__general").Context;
+            Reply(dot,"Please switch to Curious");
+            Check(live.Question("__general").Context==canonical,"A personality request preserves a pending question");
+            Reply(dot,"in 20 minutes");
+            Check(live.Items.Any(t=>t.Title=="tidy my desk" && t.CheckUtc.HasValue),"The user can answer after changing personality");
             dot.Close();
         }
     }
