@@ -6,7 +6,7 @@
 
 Download and extract the [Windows ZIP](https://github.com/w313nnn/Blink/blob/main/dist/Blink-Windows-Prototype.zip), then open **Blink.exe**. Click the floating pet and type something like “Remind me to stretch in 20 minutes.” To hear the chime right away, choose **More → New reminder → Test in 10 seconds**.
 
-## Blink on your desktop
+## Blink on Your Desktop
 
 | Reminder chat | Customize your pet |
 | --- | --- |
@@ -14,7 +14,7 @@ Download and extract the [Windows ZIP](https://github.com/w313nnn/Blink/blob/mai
 
 Reminders appear in one chat and can also play a chime and show a desktop banner. Click a reminder to reply to its task. When you say you’ve finished, Blink updates your local checklist.
 
-## From a reminder to a plan
+## From A Reminder to A Plan
 
 Tell Blink what to remember and ask where things stand later. It saves notes with each task and shows the latest updates alongside the task status and timing.
 
@@ -30,7 +30,7 @@ Blink puts overdue deadlines first. Next come tasks you’ve marked urgent or th
 
 <img src="assets/demo/assistant.png" width="390" alt="Blink saves an urgent invoice reminder and explains why it should come first">
 
-## One task, five personalities
+## One Task, Five Personalities
 
 Here’s how each setting checks in on the same task, **Review notes**.
 
@@ -44,7 +44,7 @@ Here’s how each setting checks in on the same task, **Review notes**.
 
 ![Blink’s actual eye expressions at rest and after a successful update, across all five personalities](assets/demo/personality-eyes.png)
 
-## Pair a personality with a characteristic
+## Pair A Personality With A Characteristic
 
 With **Playful** selected, both versions below send the same playful check-in. The characteristic changes what you see on the desktop while Blink sends it.
 
@@ -57,6 +57,6 @@ Open **Customize pet** to mix the settings and preview the result. The **ⓘ** b
 
 The [guide](GUIDE.md) walks through reminders, deadlines, personality settings, notification sounds and optional local AI.
 
-## Build from source
+## Build From Source
 
 On Windows with .NET Framework 4.8, run `build.cmd` to build **Blink.exe**. Run `tests/run.cmd` for the test suite. Set `BLINK_DATA_DIR` to an empty test directory before opening Blink to start with a fresh profile.
