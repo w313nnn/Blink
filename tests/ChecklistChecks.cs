@@ -51,5 +51,16 @@ class ChecklistChecks {
         }
         store.RefreshChecklist();
         Check(File.ReadAllText(store.ChecklistPath).Contains("review chapter six"),"checklist can be refreshed from canonical task data");
+        var now=Now.ToUniversalTime();
+        var overdue=new TaskItem {Title="Overdue work",DeadlineUtc=now.AddMinutes(-1)};
+        var urgent=new TaskItem {Title="Marked urgent",Urgent=true};
+        var close=new TaskItem {Title="Close deadline",DeadlineUtc=now.AddMinutes(30)};
+        var soon=new TaskItem {Title="Due this evening",DeadlineUtc=now.AddHours(10)};
+        var normal=new TaskItem {Title="Ordinary check-in",CheckUtc=now.AddMinutes(2)};
+        var order=TaskPriorities.Order(new[]{normal,soon,urgent,close,overdue},now).ToArray();
+        Check(order[0]==overdue && order[1]==close && order[2]==urgent && order[3]==soon,
+            "past and imminent deadlines and explicit priority rank ahead of ordinary reminders");
+        Check(TaskPriorities.FocusReply(close,now).Contains("due within an hour"),
+            "the priority recommendation explains the deadline");
     }
 }

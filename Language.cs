@@ -14,8 +14,10 @@ class Intent {
     public string Title { get; set; }
     public string File { get; set; }
     public string Reply { get; set; }
+    public string NoteText { get; set; }
     public string ContextReply { get; set; }
     public bool Submission { get; set; }
+    public bool Urgent { get; set; }
     public bool ImmediateDeadline { get; set; }
     public bool ImmediateCheck { get; set; }
     public DateTime? DeadlineUtc { get; set; }
@@ -61,6 +63,7 @@ static class Language {
         return Find(text,@"^\.[0-9]").Success ? text : text.TrimStart(' ', '.', ',', '!', '?');
     }
     static bool IsImmediate(string text) { return Find(text,"^"+Urgency+"$").Success; }
+    static Match UrgentPrefix(string text) { return Find(text,@"^(?:urgent|this is urgent)\s*[:,!]\s*"); }
     public static bool IsRelativeReply(string text) {
         return Find(NormalizeSchedule(Words(text),DateTime.Today),"^(?:"+RelativeTime+"|"+Delay+")$").Success;
     }
@@ -70,6 +73,7 @@ static class Language {
     }
     public static bool IsNewRequest(string text) {
         string request=Words(text);
+        request=request.Substring(UrgentPrefix(request).Length);
         if(TimeCorrection(request).Success || Find(request,@"^(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?(?:\s+(?:at\s+)?"+Hour+")?$").Success) return false;
         if(Find(request,@"^(?:change it to|remind me again)\b").Success) return false;
         if(TaskCommands.CaptureTitle(request)!=null ||
@@ -389,7 +393,8 @@ static class Language {
         DateTime? day = null;
         if (period.EndsWith("today",StringComparison.Ordinal)) day = localNow.Date;
         if (period.EndsWith("tomorrow",StringComparison.Ordinal)) day = localNow.Date.AddDays(1);
-        var lines = new List<KeyValuePair<DateTime,string>>();
+        var lines = new List<Tuple<TaskPriority,DateTime,string>>();
+        DateTime now=localNow.ToUniversalTime();
         foreach (var task in tasks.Where(t => t.Stage != "done")) {
             var times = new List<KeyValuePair<DateTime,string>>();
             if (!onlyDeadlines && task.CheckUtc.HasValue)
@@ -400,12 +405,14 @@ static class Language {
             if (times.Count == 0 && (day.HasValue || onlyDeadlines)) continue;
             var ordered = times.OrderBy(t => t.Key).ToList();
             string detail = String.Join(" · ",ordered.Select(t => t.Value + " " + t.Key.ToString("ddd d MMM, h:mm tt")));
-            string line = task.Title + (task.Stage == "draft ready" ? " (draft ready)" : "");
+            var priority=TaskPriorities.For(task,now);
+            string line = (priority==TaskPriority.Normal ? "" : (priority==TaskPriority.Soon ? "Due soon" : priority.ToString())+" · ") +
+                task.Title + (task.Stage == "draft ready" ? " (draft ready)" : "");
             if (detail.Length > 0) line += " — " + detail;
-            lines.Add(new KeyValuePair<DateTime,string>(ordered.Count == 0 ? DateTime.MaxValue : ordered[0].Key,line));
+            lines.Add(Tuple.Create(priority,ordered.Count == 0 ? DateTime.MaxValue : ordered[0].Key,line));
         }
         if (lines.Count == 0) return day.HasValue ? "You have nothing " + (onlyDeadlines ? "due " : "scheduled ") + day.Value.ToString("dddd d MMMM") + "." : onlyDeadlines ? "You have no open deadlines." : "You have no active reminders.";
-        return String.Join("\n",lines.OrderBy(line => line.Key).Select(line => "• " + line.Value));
+        return String.Join("\n",lines.OrderBy(line=>line.Item1).ThenBy(line=>line.Item2).Select(line=>"• "+line.Item3));
     }
 
     static Intent Offline(string request,DateTime now,List<TaskItem> tasks,TaskItem selected) {
@@ -436,9 +443,10 @@ static class Language {
             return taskCommand;
         }
         request=TaskCommands.CaptureTitle(request)??request;
-        if(Find(request,@"^(?:what(?:'s| is) next|what should i (?:work on|do)|what(?:'s| is) (?:most )?urgent|which task)\b").Success) {
-            var first=tasks.Where(t=>t.Stage!="done").OrderBy(t=>t.DeadlineUtc??t.CheckUtc??DateTime.MaxValue).FirstOrDefault();
-            return new Intent {Action="triage", Id=first==null?null:first.Id, Reply=first==null?"Your task list is clear.": (first.Submission && first.Stage=="draft ready"?"Upload ":"Start with ")+first.Title+(first.DeadlineUtc.HasValue?". It is due "+first.DeadlineUtc.Value.ToLocalTime().ToString("ddd d MMM, h:mm tt")+".":". It has your next check-in.")};
+        if(Find(request,@"^(?:what(?:'s| is) next|what should i (?:work on|focus on|do)|what(?:'s| is) (?:most )?urgent|which task)\b").Success) {
+            var nowUtc=now.ToUniversalTime();
+            var first=TaskPriorities.Order(tasks.Where(t=>t.Stage!="done"),nowUtc).FirstOrDefault();
+            return new Intent {Action="triage",Id=first==null ? null : first.Id,Reply=TaskPriorities.FocusReply(first,nowUtc)};
         }
         string action=null;
         if(Find(request,@"^(?:i(?:'m| am)\s+)?still (?:working|writing)\b").Success) action="working";
@@ -510,7 +518,12 @@ static class Language {
     }
 
     public static async Task<Intent> Read(string text, DateTime localNow, List<TaskItem> tasks, TaskItem selected, string context, PetProfile profile, bool reminderReply=false) {
-        string request=NormalizeSchedule(Words(text),localNow);
+        var memory=TaskCommands.ParseMemory(text,tasks,selected);
+        if(memory!=null) return memory;
+        var cleaned=Words(text);
+        var priorityPrefix=UrgentPrefix(cleaned);
+        bool urgent=priorityPrefix.Success;
+        string request=NormalizeSchedule(cleaned.Substring(priorityPrefix.Length),localNow);
         if(request.Length==0) return Ask("What would you like to remember?");
         if(!String.IsNullOrWhiteSpace(context)) {
             int lastQuestion=context.LastIndexOf("\nBlink: ",StringComparison.Ordinal);
@@ -524,16 +537,20 @@ static class Language {
                 }
             }
             var history=Regex.Matches(context,@"^User: (.+)$",RegexOptions.Multiline).Cast<Match>().Select(m=>m.Groups[1].Value.Trim()).ToArray();
-            string original=NormalizeSchedule(history.Length==0?context:history[0],localNow);
+            string originalText=history.Length==0?context:history[0];
+            var originalPriority=UrgentPrefix(originalText);
+            string original=NormalizeSchedule(originalText.Substring(originalPriority.Length),localNow);
             foreach(string previous in history.Skip(1)) original=ResolveTimeReply(original,previous,localNow)??original;
             string clarified=ResolveTimeReply(original,text,localNow);
-            if(clarified!=null) request=clarified;
-            else if(context.Contains("Blink: Which task do you mean?") || context.Contains("Blink: I couldn’t find an active task matching")) {
+            if(clarified!=null) { request=clarified; urgent|=originalPriority.Success; }
+            else if(context.Contains("Blink: Which task do you mean?") || context.Contains("Blink: I couldn’t find an active task matching") ||
+                context.Contains("Blink: I couldn’t find a task matching") || context.Contains("Blink: Which task should I save the note on?")) {
                 string issue;
-                var exact=tasks.Where(t=>t.Stage!="done" && String.Equals(t.Title,Words(request).Trim('“','”','"'),StringComparison.OrdinalIgnoreCase)).ToList();
+                var exact=tasks.Where(t=>(t.Stage!="done" || TaskCommands.IsRecall(originalText)) &&
+                    String.Equals(t.Title,Words(request).Trim('“','”','"'),StringComparison.OrdinalIgnoreCase)).ToList();
                 var match=exact.Count==1 ? exact[0] : Target(request,tasks,null,out issue);
                 if(match!=null) {
-                    var changed=TaskCommands.ApplyToClarifiedTarget(original,match);
+                    var changed=TaskCommands.ApplyToClarifiedTarget(originalText,match);
                     if(changed!=null) return changed;
                     var retry=Offline(original,localNow,new List<TaskItem>{match},match);
                     if(retry!=null) return retry;
@@ -549,9 +566,11 @@ static class Language {
             }
         }
         if(TimeCorrection(request).Success) return Ask("Which reminder would you like to change?");
-        var local=Offline(request,localNow,tasks,selected);
-        if(local!=null) return local;
-        return await FromModel(request,localNow,tasks,selected,context,profile,reminderReply);
+        var result=Offline(request,localNow,tasks,selected) ??
+            await FromModel(request,localNow,tasks,selected,context,profile,reminderReply);
+        if(result!=null && result.Action=="create")
+            result.Urgent=urgent || result.ImmediateCheck || result.ImmediateDeadline;
+        return result;
     }
     class Tags { public Model[] models {get;set;} }
     class Model {

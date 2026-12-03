@@ -56,6 +56,7 @@ sealed class ReminderBanner : Form {
         Cursor=Cursors.Hand; AccessibleName=heading+" reminder";
         EventHandler click=(sender,args)=>open();
         Click+=click; name.Click+=click; body.Click+=click;
+        ReminderDot.RoundControl(this);
     }
     protected override bool ShowWithoutActivation { get { return true; } }
     protected override CreateParams CreateParams { get { var p=base.CreateParams; p.ExStyle|=0x08000000|0x80|0x08; return p; } }
@@ -96,10 +97,10 @@ class ReminderDot : Form {
     readonly TaskStore store;
     readonly string dataDirectory;
     PetProfile profile;
-    readonly Form editor = new Form();
+    readonly Form editor = new ConversationPopover();
     readonly ConversationPopover notice = new ConversationPopover();
-    readonly Button avatar = new Button();
-    readonly Panel composer = new Panel();
+    readonly RoundedButton avatar = new RoundedButton();
+    readonly Panel composer = new RoundedPanel();
     readonly Panel chatRule = new Panel();
     readonly RichTextBox conversation = new RichTextBox();
     readonly TextBox input = new TextBox();
@@ -385,11 +386,12 @@ class ReminderDot : Form {
     }
     void BuildDotMenu() {
         var menu = new ContextMenuStrip();
+        RoundControl(menu);
         menu.Items.Add("Open Blink",null,(s,e) => OpenInbox());
         menu.Items.Add("Show pending reminders",null,(s,e) => OpenInbox(outstanding.Count==0 ? null : outstanding[0].MessageId));
         menu.Items.Add("Open checklist file",null,(s,e) => {
             string error;
-            if (!TryOpenChecklist(out error)) MessageBox.Show(error,"Blink checklist",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            if (!TryOpenChecklist(out error)) ShowChatDialog(Visible ? this : null,"Blink checklist",error,theme);
         });
         banners = new ToolStripMenuItem("Windows notification banners");
         string bannerFile = Path.Combine(dataDirectory,"notification-banners.disabled");
@@ -402,7 +404,9 @@ class ReminderDot : Form {
             } catch (Exception e) { ShowEditor(); Say("I couldn’t save the notification setting. " + e.Message); }
         };
         menu.Items.Add(banners);
-        menu.Items.Add(chimes.BuildMenu(error=>{ ShowEditor(); Say("I couldn’t save the reminder sound. "+error); }));
+        var soundMenu=chimes.BuildMenu(error=>{ ShowEditor(); Say("I couldn’t save the reminder sound. "+error); });
+        RoundControl(soundMenu.DropDown);
+        menu.Items.Add(soundMenu);
         menu.Items.Add("Customize pet",null,(s,e) => Customize());
         var toggle = new ToolStripMenuItem("Hide pet");
         toggle.Click += delegate { TogglePet(); };
@@ -414,7 +418,7 @@ class ReminderDot : Form {
         startup.Click += delegate { try { using(var key = Registry.CurrentUser.CreateSubKey(runKey)) {
             if (startup.Checked) key.DeleteValue("ReminderDot",false);
             else key.SetValue("ReminderDot","\"" + Application.ExecutablePath + "\" --background");
-        }} catch(Exception e) { MessageBox.Show(e.Message,"Blink"); } };
+        }} catch(Exception e) { ShowChatDialog(Visible ? this : null,"Blink",e.Message,theme); } };
         menu.Items.Add("Quit Blink",null,(s,e) => { quitting = true; Close(); });
         ContextMenuStrip = menu;
         menu.Opening += delegate { toggle.Text = petHidden ? "Show pet" : "Hide pet"; };
@@ -497,9 +501,9 @@ class ReminderDot : Form {
             if (button==avatar) button.BackColor=colors.Canvas;
         } else if (!(control is ColorChoice) && !(control is MessageBubble)) {
             control.ForeColor = control==model || control==messageStatus ? colors.Accent : colors.Ink;
-            if (control==chatRule) control.BackColor = colors.Border;
+            if (control==chatRule || control is ThemeDivider) control.BackColor = colors.Border;
             else if (control==composer || control==replyBox) control.BackColor=colors.Soft;
-            else if (control is TextBoxBase || control is ListControl || control==conversation.Parent) control.BackColor=colors.Incoming;
+            else if (control is TextBoxBase || control is TextFieldSurface || control is ListControl || control==conversation.Parent) control.BackColor=colors.Incoming;
             else control.BackColor=colors.Canvas;
         }
         foreach (Control child in control.Controls) ApplyTheme(child,colors);
@@ -543,20 +547,24 @@ class ReminderDot : Form {
         }
         f.Location = Clamp(desired,area,f.Size);
     }
-    void Surface(Form f,string title,int width,int height) {
+    void Surface(Form f,string title,int width,int height,PetTheme palette=null) {
+        var colors=palette ?? theme;
         f.Text = title; f.AccessibleName = title; f.AutoScaleMode = AutoScaleMode.None;
         f.FormBorderStyle = FormBorderStyle.None; f.StartPosition = FormStartPosition.Manual;
-        f.ShowInTaskbar = false; f.TopMost = true; f.BackColor = theme.Canvas; f.ForeColor = theme.Ink;
+        f.ShowInTaskbar = false; f.TopMost = true; f.BackColor = colors.Canvas; f.ForeColor = colors.Ink;
         f.Font = UiFont(9); f.ClientSize = PanelSize(width,height);
+        RoundControl(f);
         f.Paint += (s,e) => {
-            using (var pen = new Pen(theme.Border))
-                e.Graphics.DrawRectangle(pen,0,0,f.ClientSize.Width-1,f.ClientSize.Height-1);
+            e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+            using (var perimeter=BubbleShape(f.ClientSize.Width,f.ClientSize.Height))
+            using (var pen = new Pen((palette ?? theme).Border))
+                e.Graphics.DrawPath(pen,perimeter);
         };
     }
     static GraphicsPath BubbleShape(int width,int height) {
         var edge = new GraphicsPath();
         if (width<2 || height<2) return edge;
-        int diameter=Math.Min(20,Math.Min(width,height)-1);
+        int diameter=Math.Min(Px(20),Math.Min(width,height)-1);
         int right=width-1-diameter, bottom=height-1-diameter;
         edge.AddArc(0,0,diameter,diameter,180,90);
         edge.AddArc(right,0,diameter,diameter,270,90);
@@ -564,12 +572,99 @@ class ReminderDot : Form {
         edge.AddArc(0,bottom,diameter,diameter,90,90);
         edge.CloseFigure(); return edge;
     }
+    internal static void RoundControl(Control control) {
+        EventHandler resize=(s,e)=>{
+            if (control.Width<2 || control.Height<2) return;
+            using (var shape=BubbleShape(control.Width+1,control.Height+1)) {
+                var old=control.Region;
+                control.Region=new Region(shape);
+                if (old!=null) old.Dispose();
+            }
+        };
+        control.SizeChanged+=resize;
+        resize(control,EventArgs.Empty);
+    }
+    sealed class ThemeDivider : Panel { }
+    class RoundedPanel : Panel {
+        public RoundedPanel() {
+            SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
+        }
+        protected override void OnPaintBackground(PaintEventArgs e) {
+            var g=e.Graphics;
+            g.Clear(Parent==null ? BackColor : Parent.BackColor);
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            using (var shape=BubbleShape(Width,Height))
+            using (var fill=new SolidBrush(BackColor)) g.FillPath(fill,shape);
+        }
+    }
+    sealed class TextFieldSurface : RoundedPanel { }
+    void AddTextField(Control owner,TextBox text,int x,int y,int width,int height) {
+        var field=new TextFieldSurface {BackColor=theme.Incoming};
+        BoundsInUnits(field,x,y,width,height);
+        text.BorderStyle=BorderStyle.None;
+        text.BackColor=field.BackColor;
+        int inset=Px(9);
+        text.SetBounds(inset,(field.Height-text.PreferredHeight)/2,field.Width-2*inset,text.PreferredHeight);
+        field.Controls.Add(text);
+        field.Click+=delegate { text.Focus(); };
+        text.GotFocus+=delegate { field.Invalidate(); };
+        text.LostFocus+=delegate { field.Invalidate(); };
+        field.Paint+=delegate(object sender,PaintEventArgs args) {
+            args.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+            using (var shape=BubbleShape(field.Width,field.Height))
+            using (var pen=new Pen(text.Focused ? field.ForeColor : field.BackColor))
+                args.Graphics.DrawPath(pen,shape);
+        };
+        owner.Controls.Add(field);
+        RoundControl(field);
+    }
+    void AddChoiceField(Control owner,Control choice,int x,int y,int width,int height) {
+        var field=new TextFieldSurface { BackColor=theme.Incoming };
+        BoundsInUnits(field,x,y,width,height);
+        int inset=Px(8);
+        choice.SetBounds(inset,0,field.Width-2*inset,choice.Height);
+        choice.Top=Math.Max(0,(field.Height-choice.Height)/2);
+        field.Controls.Add(choice);
+        field.Click+=delegate { choice.Focus(); };
+        owner.Controls.Add(field);
+        RoundControl(field);
+        RoundControl(choice);
+    }
+    sealed class RoundedButton : Button {
+        public Action<PaintEventArgs> PaintContent;
+        bool hovered, pressed;
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hovered=true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hovered=false; Invalidate(); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); pressed=e.Button==MouseButtons.Left; Invalidate(); }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); pressed=false; Invalidate(); }
+        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); pressed=false; Invalidate(); }
+        protected override void OnPaint(PaintEventArgs e) {
+            var g=e.Graphics;
+            g.Clear(Parent==null ? SystemColors.Window : Parent.BackColor);
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            Color background=pressed && hovered ? FlatAppearance.MouseDownBackColor :
+                hovered ? FlatAppearance.MouseOverBackColor : BackColor;
+            if (!Enabled || background.IsEmpty) background=BackColor;
+            using (var shape=BubbleShape(Width,Height))
+            using (var fill=new SolidBrush(background)) g.FillPath(fill,shape);
+            if (PaintContent!=null) PaintContent(e);
+            else TextRenderer.DrawText(g,Text,Font,ClientRectangle,Enabled ? ForeColor : SystemColors.GrayText,
+                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis);
+            if (Focused && ShowFocusCues && Width>8 && Height>8) {
+                var state=g.Save();
+                g.TranslateTransform(3,3);
+                using (var focus=BubbleShape(Width-6,Height-6))
+                using (var pen=new Pen(ForeColor) {DashStyle=DashStyle.Dot}) g.DrawPath(pen,focus);
+                g.Restore(state);
+            }
+        }
+    }
     Label Caption(Control owner, string words, int x, int y, int w, int h, float size, bool bold) {
         var label = new Label { Text = words, ForeColor = theme.Ink, Font = UiFont(size,bold ? FontStyle.Bold : FontStyle.Regular), TextAlign = ContentAlignment.MiddleLeft };
         BoundsInUnits(label,x,y,w,h); owner.Controls.Add(label); return label;
     }
     Button ButtonAt(Control owner, string text,int x,int y,int w,int h, Action action,bool primary) {
-        var b = new Button { Text = text, AccessibleName = text, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
+        var b = new RoundedButton { Text = text, AccessibleName = text, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
             Tag=primary, BackColor = primary ? theme.Accent : theme.Soft, ForeColor = primary ? theme.OnAccent : theme.Ink, UseVisualStyleBackColor = false };
         b.FlatAppearance.BorderSize = 0; BoundsInUnits(b,x,y,w,h); owner.Controls.Add(b);
         b.Click += delegate { action(); }; return b;
@@ -588,16 +683,16 @@ class ReminderDot : Form {
         model.ForeColor = theme.Accent; model.AutoEllipsis = true; editor.Controls.Add(model);
         model.Cursor = Cursors.Hand; model.Click += async delegate { await CheckModel(); Say(model.Text); };
         ButtonAt(editor,"Hide",340,12,54,26,() => editor.Hide(),false);
-        var chatArea = new Panel { BackColor = theme.Incoming, Padding = new Padding(Px(10),Px(8),Px(10),Px(8)) };
-        BoundsInUnits(chatArea,16,54,378,121); editor.Controls.Add(chatArea);
+        var chatArea = new RoundedPanel { BackColor = theme.Incoming, Padding = new Padding(Px(10),Px(8),Px(10),Px(8)) };
+        BoundsInUnits(chatArea,16,54,378,121); editor.Controls.Add(chatArea); RoundControl(chatArea);
         editorMotion = new ConversationMotion(editor,chatArea);
         conversation.Dock = DockStyle.Fill; conversation.BackColor = theme.Incoming;
         conversation.ForeColor = theme.Ink; conversation.ReadOnly = true; conversation.AccessibleName = "Conversation";
         conversation.BorderStyle = BorderStyle.None; conversation.DetectUrls = false;
         conversation.Font = UiFont(10); chatArea.Controls.Add(conversation);
         Say(profile.Greeting());
-        BoundsInUnits(input,16,185,306,30); input.Font = UiFont(11); input.MaxLength = 1200;
-        input.AccessibleName = "Message"; editor.Controls.Add(input);
+        input.Font = UiFont(11); input.MaxLength = 1200;
+        input.AccessibleName = "Message"; AddTextField(editor,input,16,183,306,30);
         input.HandleCreated += delegate { SendMessageNative(input.Handle,0x1501,new IntPtr(1),"Message Blink…"); };
         send = ButtonAt(editor,"Send",330,183,64,30,async () => await SendMessage(),true);
         input.KeyDown += async (s,e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await SendMessage(); } };
@@ -610,7 +705,9 @@ class ReminderDot : Form {
         tasks.AccessibleName = "Active tasks"; tasks.DisplayMember = "Title";
         BoundsInUnits(tasks,16,293,378,83); tasks.BackColor = theme.Incoming; tasks.Font = UiFont(10);
         tasks.IntegralHeight = false; tasks.HorizontalScrollbar = true; editor.Controls.Add(tasks);
+        tasks.BorderStyle=BorderStyle.None; RoundControl(tasks);
         var manage = new ContextMenuStrip();
+        RoundControl(manage);
         manage.Items.Add("Remove task",null,(s,e) => RemoveSelected());
         tasks.ContextMenuStrip = manage;
         tasks.MouseDown += (s,e) => {
@@ -627,7 +724,7 @@ class ReminderDot : Form {
         ButtonAt(editor,"Draft ready",140,388,91,29,() => Quick("draft",ActiveId()),false);
         ButtonAt(editor,"Finish task",238,388,98,29,() => {
             var t = Get(ActiveId()); if (t == null) { Say("Select a task first."); return; }
-            if (t.Submission && MessageBox.Show(editor,"Have you submitted “" + t.Title + "”?","Confirm submission", MessageBoxButtons.YesNo,MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (t.Submission && !ShowChatDialog(editor,"Confirm submission","Have you submitted “" + t.Title + "”?",theme,"Mark submitted")) return;
             Quick(t.Submission ? "submitted" : "done",t.Id);
         },true);
         editor.KeyPreview = true; editor.KeyDown += (s,e) => { if (e.KeyCode == Keys.Escape) editor.Hide(); };
@@ -657,7 +754,7 @@ class ReminderDot : Form {
     string ActiveId() { return focusId; }
     void RemoveSelected() {
         var t = Get(focusId);
-        if (t == null || MessageBox.Show(editor,"Remove “" + t.Title + "” and its reminders?","Remove task",MessageBoxButtons.YesNo,MessageBoxIcon.Question) != DialogResult.Yes) return;
+        if (t == null || !ShowChatDialog(editor,"Remove task","Remove “" + t.Title + "” and its reminders?",theme,"Remove task")) return;
         try { store.Delete(t.Id); RefreshTasks(null); SyncInbox(); Say("Removed " + t.Title + "."); }
         catch(Exception e) { SetExpression(EyeExpression.Sad); Say("I couldn’t remove that task. " + e.Message); }
     }
@@ -665,7 +762,7 @@ class ReminderDot : Form {
         refreshing = true; tasks.BeginUpdate();
         try {
             tasks.Items.Clear();
-            foreach (var t in store.Items.Where(t=>t.Stage!="done").OrderBy(t=>t.DeadlineUtc ?? t.CheckUtc ?? DateTime.MaxValue)) {
+            foreach (var t in TaskPriorities.Order(store.Items.Where(t=>t.Stage!="done"),DateTime.UtcNow)) {
                 int index = tasks.Items.Add(t);
                 if (t.Id == id) tasks.SelectedIndex = index;
             }
@@ -728,28 +825,97 @@ class ReminderDot : Form {
             if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,new Rectangle(3,3,Width-6,Height-6));
         }
     }
+    void CustomizationInfo(Form dialog,string label,int y,string summary,string explanation,Func<PetTheme> previewColors) {
+        var info=ButtonAt(dialog,"ⓘ",315,y,26,22,
+            ()=>ShowChatDialog(dialog,label,explanation,previewColors()),false);
+        info.AccessibleName="About "+label.ToLowerInvariant();
+        info.AccessibleDescription=summary;
+        info.Font=UiFont(11);
+        hints.SetToolTip(info,summary);
+    }
+    bool ShowChatDialog(Form owner,string label,string explanation,PetTheme colors,string confirm=null) {
+        using (var popup=new ConversationPopover()) {
+            const int width=328;
+            Surface(popup,label,width,160,colors);
+            popup.StartPosition=owner==null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent;
+            var portrait=new Panel();
+            BoundsInUnits(portrait,14,12,38,38);
+            portrait.Paint+=(s,e)=>PetArtwork.Draw(e.Graphics,portrait.ClientRectangle,colors.Coat,
+                false,false,false,false,profile.EyeHeight,profile.RestingExpression);
+            popup.Controls.Add(portrait);
+            Caption(popup,label,61,13,212,34,14,true);
+            var close=ButtonAt(popup,"×",284,13,30,30,popup.Close,false);
+            close.AccessibleName=confirm==null ? "Close information" : "Close confirmation";
+            close.Font=UiFont(15);
+            popup.CancelButton=popup.AcceptButton=close;
+            var divider=new ThemeDivider();
+            BoundsInUnits(divider,1,63,width-2,1);
+            popup.Controls.Add(divider);
+            var bubble=new MessageBubble {
+                Text=explanation, AccessibleName=explanation, UseMnemonic=false, Font=UiFont(10),
+                BackColor=colors.Incoming, ForeColor=colors.Ink, Padding=new Padding(Px(12),Px(10),Px(12),Px(10))
+            };
+            int bubbleWidth=Px(width-28);
+            int textHeight=TextRenderer.MeasureText(explanation,bubble.Font,
+                new Size(bubbleWidth-bubble.Padding.Horizontal,Int32.MaxValue),MessageBubble.LayoutFlags).Height;
+            bubble.SetBounds(Px(14),Px(77),bubbleWidth,textHeight+bubble.Padding.Vertical);
+            popup.Controls.Add(bubble);
+            int bottom=bubble.Bottom+Px(14);
+            if (confirm!=null) {
+                int actionY=(int)Math.Round(bottom/panelScale);
+                var cancel=ButtonAt(popup,"Cancel",94,actionY,87,31,popup.Close,false);
+                popup.CancelButton=cancel;
+                popup.AcceptButton=ButtonAt(popup,confirm,190,actionY,124,31,
+                    ()=>popup.DialogResult=DialogResult.OK,true);
+                bottom=Px(actionY+45);
+            }
+            popup.ClientSize=new Size(Px(width),bottom);
+            ApplyTheme(popup,colors);
+            return (owner==null ? popup.ShowDialog() : popup.ShowDialog(owner))==DialogResult.OK;
+        }
+    }
+    void AddSettingsHeader(Form dialog,string title,int width) {
+        foreach (Control control in dialog.Controls) control.Top+=Px(50);
+        Caption(dialog,title,16,9,width-68,30,14,true);
+        var close=ButtonAt(dialog,"×",width-46,9,30,30,dialog.Close,false);
+        close.AccessibleName="Close "+title.ToLowerInvariant();
+        close.Font=UiFont(15);
+        if (dialog.CancelButton==null) dialog.CancelButton=close;
+        var divider=new ThemeDivider();
+        BoundsInUnits(divider,1,47,width-2,1);
+        dialog.Controls.Add(divider);
+    }
+    MessageBubble PreviewBubble(Control parent,string text,int x,int y,int width,int height) {
+        var bubble=new MessageBubble {Text=text,UseMnemonic=false,Font=UiFont(9),
+            Padding=new Padding(Px(9),Px(6),Px(9),Px(3))};
+        BoundsInUnits(bubble,x,y,width,height);
+        parent.Controls.Add(bubble);
+        return bubble;
+    }
     void Customize() {
-        using (var dialog = new Form()) {
-            dialog.Text = "Customize pet"; dialog.AccessibleName = dialog.Text;
+        using (var dialog = new ConversationPopover()) {
+            Surface(dialog,"Customize pet",357,618);
             Form owner=notice.Visible ? notice : editor.Visible ? editor : Visible ? this : null;
-            dialog.AutoScaleMode = AutoScaleMode.None; dialog.Font = editor.Font;
             dialog.StartPosition = owner==null || owner==this ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent;
-            dialog.FormBorderStyle = FormBorderStyle.FixedDialog; dialog.BackColor = theme.Canvas;
-            dialog.ShowInTaskbar = false; dialog.MaximizeBox = false; dialog.MinimizeBox = false;
-            dialog.TopMost = true;
-            var desiredSize=PanelSize(357,568);
+            var desiredSize=dialog.ClientSize;
+            var previewTheme=theme;
             int availableHeight=Math.Max(260,Screen.FromControl(owner ?? this).WorkingArea.Height-72);
             dialog.AutoScroll=true;
             dialog.ClientSize=new Size(desiredSize.Width+(desiredSize.Height>availableHeight ? SystemInformation.VerticalScrollBarWidth : 0),
                 Math.Min(desiredSize.Height,availableHeight));
             Caption(dialog,"Pet name",16,9,320,20,10,true);
             var name = new TextBox { AccessibleName = "Pet name", Text = profile.Name, MaxLength = 32 };
-            BoundsInUnits(name,16,32,325,26); dialog.Controls.Add(name);
-            Caption(dialog,"Characteristic",16,66,320,20,10,true);
+            AddTextField(dialog,name,16,32,325,26);
+            Caption(dialog,"Characteristic",16,66,288,20,10,true);
+            CustomizationInfo(dialog,"Characteristic",65,"Changes details in Blink’s eyes and movement.",
+                "A characteristic changes details in Blink’s eyes and movement. For example, Sleepy gives Blink droopy eyes and slower blinks.",()=>previewTheme);
             var trait = new ComboBox { AccessibleName = "Characteristic", MaxLength = 160 };
             trait.Items.AddRange(new string[] { "Curious","Sleepy","Energetic","Gentle" });
-            trait.Text = profile.Character; BoundsInUnits(trait,16,90,325,27); dialog.Controls.Add(trait);
-            Caption(dialog,"Personality",16,127,320,20,10,true);
+            trait.Text = profile.Character; trait.FlatStyle=FlatStyle.Flat;
+            AddChoiceField(dialog,trait,16,90,325,29);
+            Caption(dialog,"Personality",16,127,288,20,10,true);
+            CustomizationInfo(dialog,"Personality",126,"Sets how Blink talks and reacts.",
+                "Personality sets how Blink talks and reacts. A Playful Blink can wink and use emoji, even when you pair it with the Sleepy characteristic.",()=>previewTheme);
             var tone = Choose(dialog,"Personality",150,PetProfile.Personalities,profile.Personality);
             Caption(dialog,"Emoji and kaomoji",16,187,320,20,10,true);
             var emoji = Choose(dialog,"Emoji and kaomoji",210,PetProfile.EmojiChoices,profile.EmojiChoice);
@@ -759,12 +925,10 @@ class ReminderDot : Form {
             var preview = new Panel { AccessibleName="Personality and color preview" }; BoundsInUnits(preview,16,349,325,72); dialog.Controls.Add(preview);
             var portrait = new Panel { AccessibleName="Preview pet expression" };
             BoundsInUnits(portrait,4,25,42,42); preview.Controls.Add(portrait);
-            var samplePet=Caption(preview,"",53,35,243,30,9,false);
-            var sampleUser=Caption(preview,"Remind me to read at 4:30 PM",124,3,196,26,9,false);
+            var samplePet=PreviewBubble(preview,"",53,35,243,30);
+            var sampleUser=PreviewBubble(preview,"Remind me to read at 4:30 PM",124,3,196,26);
             samplePet.AccessibleName="Preview Blink’s reply";
-            samplePet.TextAlign=sampleUser.TextAlign=ContentAlignment.MiddleCenter;
             var previewMotion=new ConversationMotion(dialog,preview);
-            var previewTheme=theme;
             var sampleProfile=profile.Copy();
             portrait.Paint+=(s,e)=>PetArtwork.Draw(e.Graphics,portrait.ClientRectangle,previewTheme.Coat,false,
                 false,false,false,sampleProfile.EyeHeight,sampleProfile.RestingExpression);
@@ -817,6 +981,7 @@ class ReminderDot : Form {
                     saved=true; dialog.Close();
                 } catch(Exception e) { SetExpression(EyeExpression.Sad); error.Text = e.Message; }
             },true);
+            AddSettingsHeader(dialog,"Customize pet",357);
             showPreview(theme);
             WithPanelDpi(() => { if (owner==null) dialog.ShowDialog(); else dialog.ShowDialog(owner); });
             if (owner==notice && notice.Visible && replyBox.Enabled && replyBox.TextLength>0) replyBox.Focus();
@@ -828,25 +993,24 @@ class ReminderDot : Form {
             }
         }
     }
-    static ComboBox Choose(Form owner,string label,int y,string[] values,string selected) {
+    ComboBox Choose(Form owner,string label,int y,string[] values,string selected,int width=325) {
         var box = new ComboBox { AccessibleName = label, DropDownStyle = ComboBoxStyle.DropDownList };
-        box.Items.AddRange(values); box.SelectedItem = selected; BoundsInUnits(box,16,y,325,27);
-        owner.Controls.Add(box); return box;
+        box.Items.AddRange(values); box.SelectedItem = selected;
+        box.FlatStyle=FlatStyle.Flat;
+        AddChoiceField(owner,box,16,y,width,29);
+        return box;
     }
     void EditHistoryPeriod() {
-        using (var dialog=new Form()) {
-            dialog.Text="Conversation history"; dialog.AccessibleName=dialog.Text;
-            dialog.AutoScaleMode=AutoScaleMode.None; dialog.Font=editor.Font;
-            dialog.FormBorderStyle=FormBorderStyle.FixedDialog; dialog.StartPosition=FormStartPosition.CenterParent;
-            dialog.ShowInTaskbar=false; dialog.TopMost=true; dialog.MinimizeBox=false; dialog.MaximizeBox=false;
-            dialog.ClientSize=PanelSize(347,225);
+        using (var dialog=new ConversationPopover()) {
+            Surface(dialog,"Conversation history",347,275);
+            dialog.StartPosition=FormStartPosition.CenterParent;
             Caption(dialog,"History period",16,12,162,20,10,true);
             Caption(dialog,"Start day",190,12,139,20,10,true);
-            var period=Choose(dialog,"History period",36,PetProfile.HistoryPeriods,profile.HistoryPeriod);
-            BoundsInUnits(period,16,36,151,28);
+            var period=Choose(dialog,"History period",36,PetProfile.HistoryPeriods,profile.HistoryPeriod,151);
             var day=new ComboBox { AccessibleName="Starting day of month", DropDownStyle=ComboBoxStyle.DropDownList };
             for (int i=1;i<=31;i++) day.Items.Add(i);
-            day.SelectedItem=profile.HistoryStartDay; BoundsInUnits(day,190,36,139,28); dialog.Controls.Add(day);
+            day.SelectedItem=profile.HistoryStartDay; day.FlatStyle=FlatStyle.Flat;
+            AddChoiceField(dialog,day,190,36,139,29);
 
             Caption(dialog,"Current period",16,81,314,20,10,true);
             var dates=Caption(dialog,"",16,103,314,24,11,false);
@@ -874,20 +1038,19 @@ class ReminderDot : Form {
                 profile=updated;
                 dialog.DialogResult=DialogResult.OK;
             },true);
+            AddSettingsHeader(dialog,"Conversation history",347);
             ApplyTheme(dialog,theme);
             WithPanelDpi(() => dialog.ShowDialog(notice));
             if (dialog.DialogResult==DialogResult.OK && !notice.IsDisposed) ResetHistoryView();
         }
     }
     void Manual() {
-        using(var dialog = new Form()) {
-            dialog.Text = "Set a reminder"; dialog.StartPosition = FormStartPosition.CenterParent;
-            dialog.AutoScaleMode = AutoScaleMode.None; dialog.Font = editor.Font; dialog.BackColor = theme.Canvas; dialog.ForeColor = theme.Ink;
-            dialog.FormBorderStyle = FormBorderStyle.FixedDialog; dialog.TopMost = true;
-            dialog.MinimizeBox = false; dialog.MaximizeBox = false; dialog.ClientSize = PanelSize(365,265);
+        using(var dialog = new ConversationPopover()) {
+            Surface(dialog,"Set a reminder",365,315);
+            dialog.StartPosition = FormStartPosition.CenterParent;
             Caption(dialog,"Task",14,9,318,22,10,true);
             var name = new TextBox { Text = input.Text.Trim(), AccessibleName = "Task", MaxLength = 500 };
-            BoundsInUnits(name,14,37,337,25); dialog.Controls.Add(name);
+            AddTextField(dialog,name,14,37,337,25);
             var check = DateField(dialog,"Check-in",77,DateTime.Now.AddMinutes(10),true);
             var due = DateField(dialog,"Deadline",114,DateTime.Now.AddDays(1),false);
             var upload = new CheckBox { Text = "This requires a submission" }; BoundsInUnits(upload,14,154,330,26); dialog.Controls.Add(upload);
@@ -901,6 +1064,7 @@ class ReminderDot : Form {
                 if (due.Checked) SetDeadline(t,due.Value.ToUniversalTime());
                 if (Persist(t)) { input.Clear(); Say("Saved. " + Describe(t)); dialog.Close(); }
             },true);
+            AddSettingsHeader(dialog,"Set a reminder",365);
             ApplyTheme(dialog,theme);
             WithPanelDpi(() => dialog.ShowDialog(editor));
         }
@@ -908,7 +1072,8 @@ class ReminderDot : Form {
     DateTimePicker DateField(Form parent,string name,int y,DateTime time,bool enabled) {
         Caption(parent,name,14,y,78,26,9,false);
         var picker = new DateTimePicker { Format = DateTimePickerFormat.Custom, CustomFormat = "ddd dd MMM yyyy   HH:mm:ss", Value = time, ShowCheckBox = true, Checked = enabled, AccessibleName = name };
-        BoundsInUnits(picker,96,y,255,28); parent.Controls.Add(picker); return picker;
+        AddChoiceField(parent,picker,96,y,255,29);
+        return picker;
     }
     bool TryOpenChecklist(out string error) {
         try {
@@ -970,9 +1135,11 @@ class ReminderDot : Form {
                 store.Chat(messageId,target.TaskId,words,result); Line("You",words); Say(result); SyncAfterChat(messageId);
                 if (chat==null) input.Clear(); return true;
             }
-            Intent command = Language.ReminderListQuery(words,DateTime.Now,store.Items);
+            var tasks=store.Items;
+            Intent command = Language.ReminderListQuery(words,DateTime.Now,tasks);
+            if (command == null) command=TaskCommands.ParseMemory(words,tasks,current);
             if (command == null && target.Pending)
-                command=Language.ReminderProgressReply(words,Get(target.TaskId),store.Items);
+                command=Language.ReminderProgressReply(words,Get(target.TaskId),tasks);
             if (command == null && target.Pending && saved == null && !newRequest &&
                 Regex.IsMatch(words,@"^(?:yes|yep|yeah|no|nope|thanks(?: so much| a lot)?|thank you(?: so much| very much)?|got it|ok(?:ay)?|sure|noted)[.!?]*$",RegexOptions.IgnoreCase)) {
                 var pet = historySnapshot.LastOrDefault(e=>e.MessageId==messageId && e.FromPet);
@@ -986,7 +1153,7 @@ class ReminderDot : Form {
                 if (saved!=null && Regex.IsMatch(thread,@"^User: (?:snooze|check (?:in )?again|remind me again)",RegexOptions.IgnoreCase) &&
                     Language.IsRelativeReply(words))
                     request = "Snooze " + words;
-                var reading = Language.Read(request,DateTime.Now,store.Items.Where(t=>t.Stage!="done").ToList(),
+                var reading = Language.Read(request,DateTime.Now,tasks,
                     current,thread,profile,reminderReply:target.Pending && !newRequest);
                 if (reading.IsCompleted) command = await reading;
                 else using (chatMotion.BeginBusy(theme,profile.EyeHeight))
@@ -1014,9 +1181,9 @@ class ReminderDot : Form {
         TaskItem change = null;
         ChatPrompt question = null;
         if (command.Action=="triage") {
-            task = task ?? store.Items.Where(x=>x.Stage!="done").OrderBy(x=>x.DeadlineUtc ?? x.CheckUtc ?? DateTime.MaxValue).FirstOrDefault();
-            reply = task==null ? "You have no active tasks." : "Start with "+task.Title+". "+
-                (task.DeadlineUtc.HasValue ? "It’s due "+Time(task.DeadlineUtc.Value)+"." : task.CheckUtc.HasValue ? "Your check-in is "+Time(task.CheckUtc.Value)+"." : "It’s an open task.");
+            var now=DateTime.UtcNow;
+            task = TaskPriorities.Order(store.Items.Where(t=>t.Stage!="done"),now).FirstOrDefault();
+            reply = TaskPriorities.FocusReply(task,now);
             answer=false;
         } else if (command.Action=="list") {
             answer=false;
@@ -1029,6 +1196,16 @@ class ReminderDot : Form {
                 command.Action="ask"; reply="That time has passed. What future date and time should I use?";
             } else {
                 switch(command.Action) {
+                    case "prioritize":
+                        task.Urgent=command.Urgent;
+                        change=task;
+                        reply="Updated “"+task.Title+"”. "+TaskPriorities.Describe(task,DateTime.UtcNow);
+                        break;
+                    case "record-note":
+                        task.Notes.Add(new TaskNote {Text=command.NoteText,AtUtc=DateTime.UtcNow});
+                        change=task;
+                        reply="I saved that note on “"+task.Title+"”.";
+                        break;
                     case "working":
                     case "ack":
                         reply=command.Action=="working" ? "You’re still working on "+task.Title+"." : (reply ?? "Got it.");
@@ -1042,7 +1219,7 @@ class ReminderDot : Form {
                         task.Stage="done"; task.CheckUtc=null; task.WarnUtc=null; change=task;
                         reply=(task.Submission?"Marked submitted: ":"Completed: ")+task.Title+"."; break;
                     case "cancel":
-                        task.Stage="done"; task.CheckUtc=null; task.WarnUtc=null; task.DeadlineUtc=null; change=task;
+                        task.Stage="done"; task.Canceled=true; task.CheckUtc=null; task.WarnUtc=null; task.DeadlineUtc=null; change=task;
                         reply="Canceled “"+task.Title+"” and its pending reminders."; break;
                     case "rename":
                         if (String.IsNullOrWhiteSpace(command.Title)) { command.Action="ask"; reply="What new title should I use?"; break; }
@@ -1052,6 +1229,7 @@ class ReminderDot : Form {
                     case "snooze":
                         if (command.Action=="snooze" && !command.CheckUtc.HasValue) { command.Action="ask"; reply="When should I check in again?"; break; }
                         var savedAt=DateTime.UtcNow;
+                        if (command.Action=="create") task.Urgent=command.Urgent;
                         if (command.DeadlineUtc.HasValue && command.Action!="snooze")
                             SetDeadline(task,command.ImmediateDeadline?savedAt:command.DeadlineUtc.Value);
                         if (command.CheckUtc.HasValue) task.CheckUtc=command.ImmediateCheck?savedAt:command.CheckUtc;
@@ -1064,6 +1242,8 @@ class ReminderDot : Form {
                         change=task;
                         reply=command.Action=="snooze" ? "I’ll message you again at "+Time(task.CheckUtc.Value)+"." :
                             !task.CheckUtc.HasValue && !task.DeadlineUtc.HasValue ? "Added “"+task.Title+"” to your task list." : "Saved. "+Describe(task);
+                        if (command.Action!="snooze" && TaskPriorities.For(task,savedAt)<=TaskPriority.Urgent)
+                            reply+="\n"+TaskPriorities.Describe(task,savedAt);
                         break;
                     default:
                         command.Action="ask"; reply="Which task should I add or change?"; break;
@@ -1080,7 +1260,7 @@ class ReminderDot : Form {
         }
         reply=profile.StyleResponse(reply,command.Action);
         if (answer) {
-            bool keepPending=command.Action=="working" || command.Action=="ack";
+            bool keepPending=command.Action=="working" || command.Action=="ack" || command.Action=="record-note" || command.Action=="prioritize";
             if (!store.Answer(id,words,change,reply,keepPending)) { SyncInbox(); return false; }
         } else store.CommitChat(id,conversation.TaskId,words,reply,change,question);
         if (question!=null) SetExpression(EyeExpression.Confused);
@@ -1128,7 +1308,7 @@ class ReminderDot : Form {
         avatar.FlatStyle=FlatStyle.Flat; avatar.FlatAppearance.BorderSize=0; avatar.UseVisualStyleBackColor=false;
         avatar.AccessibleName="Customize pet"; avatar.Cursor=Cursors.Hand;
         hints.SetToolTip(avatar,"Customize pet"); avatar.Click+=(s,e)=>Customize();
-        avatar.Paint += (s,e) => {
+        avatar.PaintContent = e => {
             int size=Math.Min(avatar.Width,avatar.Height);
             if (size<=0) return;
             PetArtwork.DrawAnimated(e.Graphics,size,profile.GetColor(),urgent,false,false,busy,profile.EyeHeight,
@@ -1175,7 +1355,7 @@ class ReminderDot : Form {
             if (t != null) AnswerQuick(t.Submission ? "submitted" : "done",t.Submission ? "I submitted it" : "Done");
         },false);
         BoundsInUnits(composer,12,362,364,44);
-        composer.BackColor = theme.Soft; notice.Controls.Add(composer);
+        composer.BackColor = theme.Soft; notice.Controls.Add(composer); RoundControl(composer);
         replyBox.Font = UiFont(10.5F); replyBox.BorderStyle = BorderStyle.None;
         replyBox.BackColor = composer.BackColor; replyBox.ForeColor = theme.Ink;
         BoundsInUnits(replyBox,12,12,285,24);
@@ -1572,8 +1752,10 @@ class ReminderDot : Form {
         row.Top=y; row.Bottom=y+row.Height+grid.Px(29); row.Entry=entry;
     }
     string NudgeMessage(Nudge nudge, TaskItem t) {
-        return profile.Voice(nudge.Id.StartsWith("test-") ? "test" : nudge.Kind,nudge.Title,
+        string message=profile.Voice(nudge.Id.StartsWith("test-") ? "test" : nudge.Kind,nudge.Title,
             t != null && t.DeadlineUtc.HasValue ? Time(t.DeadlineUtc.Value) : "",t != null && t.Submission);
+        var priority=t==null ? TaskPriority.Normal : TaskPriorities.For(t,nudge.SentUtc);
+        return priority<=TaskPriority.Urgent ? priority+" · "+message : message;
     }
 
     void ShowUpcoming() {

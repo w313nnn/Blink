@@ -22,17 +22,21 @@ public sealed partial class TaskStore {
             output.AppendLine("Updated by Blink. Make changes in your conversation with the pet.");
             output.AppendLine();
             var pending = new HashSet<string>(data.Inbox.Select(n => n.Id));
+            var now=DateTime.UtcNow;
             var active = data.Items.Where(t => t.Stage != "done")
-                .OrderBy(NextEvent).ThenBy(t => t.Title,StringComparer.CurrentCultureIgnoreCase).ToList();
+                .OrderBy(t=>TaskPriorities.For(t,now)).ThenBy(NextEvent).ThenBy(t => t.Title,StringComparer.CurrentCultureIgnoreCase).ToList();
             if (active.Count == 0) output.AppendLine("Your checklist is clear.");
             foreach (var task in active) {
-                output.AppendLine("[ ] " + SingleLine(task.Title));
+                var priority=TaskPriorities.For(task,now);
+                output.AppendLine("[ ] " + (priority==TaskPriority.Normal ? "" : priority+" · ") + SingleLine(task.Title));
                 AppendTime(output,"Check-in",task.CheckUtc);
                 AppendTime(output,"Deadline",task.DeadlineUtc);
                 AppendTime(output,"Heads-up",task.WarnUtc);
                 if (task.Submission) output.AppendLine(task.Stage == "draft ready"
                     ? "    Draft ready. Submission still pending." : "    Submission pending.");
                 if (!String.IsNullOrWhiteSpace(task.File)) output.AppendLine("    File: " + SingleLine(task.File));
+                foreach (var note in task.Notes.Skip(Math.Max(0,task.Notes.Count-3)))
+                    output.AppendLine("    Note ("+note.AtUtc.ToLocalTime().ToString("d MMM",CultureInfo.CurrentCulture)+"): "+SingleLine(note.Text));
                 if (pending.Contains(task.Id)) output.AppendLine("    Blink has a message waiting for your reply.");
                 output.AppendLine();
             }

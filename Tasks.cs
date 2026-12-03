@@ -5,23 +5,37 @@ using System.Linq;
 using System.Text;
 using System.Web.Script.Serialization;
 
+public sealed class TaskNote {
+    public string Text { get; set; }
+    public DateTime AtUtc { get; set; }
+    public TaskNote Copy() { return (TaskNote)MemberwiseClone(); }
+}
+
 public sealed class TaskItem {
     public string Id { get; set; }
     public string Title { get; set; }
     public string File { get; set; }
     public string Stage { get; set; }
     public bool Submission { get; set; }
+    public bool Urgent { get; set; }
+    public bool Canceled { get; set; }
     public DateTime? DeadlineUtc { get; set; }
     public DateTime? CheckUtc { get; set; }
     public DateTime? WarnUtc { get; set; }
     public bool DeadlineDelivered { get; set; }
+    public List<TaskNote> Notes { get; set; }
 
     public TaskItem() {
         Id = Guid.NewGuid().ToString("N");
         Stage = "working";
+        Notes = new List<TaskNote>();
     }
 
-    public TaskItem Copy() { return (TaskItem)MemberwiseClone(); }
+    public TaskItem Copy() {
+        var copy=(TaskItem)MemberwiseClone();
+        copy.Notes=Notes==null ? new List<TaskNote>() : Notes.Select(n=>n==null ? null : n.Copy()).ToList();
+        return copy;
+    }
 }
 
 public sealed class Nudge {
@@ -249,7 +263,7 @@ public sealed partial class TaskStore {
                 throw new ArgumentException("The reply belongs to a different task.", "changed");
             var next = data.Copy();
             if (changed != null) Put(next,changed);
-            if(keepPending && changed==null) {
+            if(keepPending && (changed==null || changed.Stage!="done")) {
                 var read=original.Copy();
                 read.IsRead=true;
                 next.Inbox[next.Inbox.IndexOf(original)]=read;
@@ -308,6 +322,12 @@ public sealed partial class TaskStore {
         task.DeadlineUtc = Utc(task.DeadlineUtc);
         task.CheckUtc = Utc(task.CheckUtc);
         task.WarnUtc = Utc(task.WarnUtc);
+        if (task.Notes==null) task.Notes=new List<TaskNote>();
+        foreach(var note in task.Notes) {
+            if (note==null || String.IsNullOrWhiteSpace(note.Text))
+                throw new InvalidDataException("Each task note needs text.");
+            note.AtUtc=Utc(note.AtUtc).Value;
+        }
     }
 
     static DateTime? Utc(DateTime? value) {

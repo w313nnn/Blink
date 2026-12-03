@@ -24,6 +24,10 @@ Blink understands short times such as `15s`, `1h 30m` and `1.5hrs`. You can ente
 
 Choose **More → Upcoming** or ask “What’s due today?” to review upcoming work. Say **open my checklist** to open the local checklist file. You can also ask Blink to add, rename or cancel a task in chat.
 
+Save an update with “Add a note to review lecture notes: Read chapters one and two.” After clicking a reminder, you can also say “Remember that I’m waiting for feedback.” Ask “What do you remember about review lecture notes?” to see its status, check-in, deadline and latest notes.
+
+Ask “What should I focus on next?” for a recommendation with a reason. Say “Mark review lecture notes urgent” to raise its priority, or “Mark review lecture notes as normal priority” to clear that flag. Blink still considers the deadline when ranking it.
+
 Click a reminder message to select its task. “I’ve finished it” completes the selected task and removes it from the active checklist. “I’ll do it” or “still working” keeps it open. Use **Snooze 10 min** when you need more time.
 
 For an assignment, try “My report is due in 3 days. Check in with me in 2 hours.” Blink tracks the check-in and the deadline separately. Say “I finished writing” for a completed draft and “I submitted it” after the upload. For a deadline more than 30 minutes away, Blink reminds you 30 minutes before it and again when it’s due. Use **Set manually** in the reminder editor to enter the times yourself.

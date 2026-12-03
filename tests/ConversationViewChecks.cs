@@ -80,6 +80,28 @@ class ConversationViewChecks {
             Check(live.Question("__general").Context==canonical,"A personality request preserves a pending question");
             Reply(dot,"in 20 minutes");
             Check(live.Items.Any(t=>t.Title=="tidy my desk" && t.CheckUtc.HasValue),"The user can answer after changing personality");
+            Reply(dot,"Add a note to tidy my desk: Waiting for the storage box on Friday at 5 pm.");
+            Reply(dot,"What do you remember about tidy my desk?");
+            Check(live.History.Last().Text.Contains("Active") &&
+                live.History.Last().Text.Contains("Waiting for the storage box on Friday at 5 pm."),
+                "Assistant recalls status and the original progress note");
+            var reopened=new TaskStore(Path.Combine(folder,"tasks.json"));
+            Check(reopened.Items.Single(t=>t.Title=="tidy my desk").Notes.Count==1 &&
+                File.ReadAllText(reopened.ChecklistPath).Contains("Waiting for the storage box"),"The note survives restart and appears on the checklist");
+            Reply(dot,"What do you remember about Review notes?");
+            Check(live.History.Last().Text.Contains("Completed"),"The assistant can recall completed tasks");
+            Reply(dot,"Urgent: remind me to send the invoice in 25 minutes");
+            var invoice=live.Items.Single(t=>t.Title=="send the invoice");
+            Check(invoice.Urgent && live.History.Last().Text.Contains("Urgent because you marked it urgent"),
+                "An urgent request saves priority and explains it in chat");
+            Reply(dot,"What should I focus on next?");
+            Check(live.History.Last().Text.Contains(invoice.Title) && live.History.Last().Text.Contains("Next check-in"),
+                "The assistant explains which task comes first and includes its timing");
+            Reply(dot,"Mark send the invoice as normal priority");
+            Check(!live.Items.Single(t=>t.Id==invoice.Id).Urgent,"The user can clear the urgent flag without changing the reminder");
+            Reply(dot,"Cancel send the invoice");
+            Reply(dot,"Show me the notes for send the invoice");
+            Check(live.History.Last().Text.Contains("Canceled"),"The assistant recalls a cancellation as its own outcome");
             dot.Close();
         }
     }
