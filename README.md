@@ -66,3 +66,11 @@ The [GUIDE](GUIDE.md) walks through reminders, deadlines, personality settings, 
 On Windows with .NET Framework 4.8, run `build.cmd` to build **Blink.exe**\
 Run `tests/run.cmd` for the test suite.\
 Set `BLINK_DATA_DIR` to an empty test directory before opening Blink to start with a fresh profile.
+
+## Report a bug
+
+If something goes wrong, [open a GitHub issue](https://github.com/w313nnn/Blink/issues/new/choose). Describe what you did, what you expected, and what happened so the maintainer can review it.
+
+## License
+
+Blink is available under the [MIT License](LICENSE). You can reuse and modify it, including for commercial purposes. Keep the copyright and permission notices with copies or substantial portions of the software.
