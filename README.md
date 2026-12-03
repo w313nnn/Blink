@@ -9,7 +9,7 @@
 
 ## Try Blink on Windows
 
-Download and extract the [Windows ZIP](https://github.com/w313nnn/Blink/blob/main/dist/Blink-Windows-Prototype.zip), then open **Blink.exe**\
+Download and extract the [Windows ZIP](https://github.com/w313nnn/Blink/releases/latest/download/Blink-Windows-Prototype.zip), then open **Blink.exe**\
 Click the floating pet and type something like “Remind me to stretch in 20 minutes.” \
 To hear the chime right away, choose **More → New reminder → Test in 10 seconds**
 
