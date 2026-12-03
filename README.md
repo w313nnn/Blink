@@ -80,4 +80,6 @@ If something goes wrong, [open a GitHub issue](https://github.com/w313nnn/Blink/
 
 © 2026 w313nnn
 
-Blink is available under the [MIT License](LICENSE). You can reuse and modify it, including for commercial purposes. Keep the copyright and permission notices with copies or substantial portions of the software.
+Blink’s source code is available under the [MIT License](LICENSE). You can reuse and modify it, including for commercial purposes. Keep the copyright and permission notices with copies or substantial portions of the software.
+
+See the [trademark policy](TRADEMARKS.md) for how to refer to Blink and distinguish modified builds from official ones.
