@@ -1,7 +1,7 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/blink-logo-dark.png">
-    <img src="assets/blink-logo.png" width="155" alt="Blink">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/blink-logo-dark.png">
+    <img src="assets/branding/blink-logo.png" width="155" alt="Blink">
   </picture>
 </h1>
 
@@ -64,7 +64,7 @@ Open **Customize pet** to mix the settings and preview the result.\
 The **ⓘ** buttons explain each setting. \
 You can also say “Could you be calmer?” or “Use fewer emojis” in chat.
 
-The [GUIDE](GUIDE.md) walks through reminders, deadlines, personality settings, notification sounds and optional local AI.
+The [Blink guide](docs/GUIDE.md) walks through reminders, deadlines, personality settings, notification sounds and optional local AI.
 
 ## Build From Source
 
