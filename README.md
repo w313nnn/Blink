@@ -1,4 +1,9 @@
-<h1 align="center"><img src="assets/blink-logo.png" width="155" alt="Blink"></h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/blink-logo-dark.png">
+    <img src="assets/blink-logo.png" width="155" alt="Blink">
+  </picture>
+</h1>
 
 <p align="center">A personal assistant on your Windows desktop that remembers your tasks, progress and deadlines.<br>Task tracking, reminders and personality settings work offline.</p>
 
