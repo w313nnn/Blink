@@ -4,7 +4,9 @@
 
 ## Try Blink on Windows
 
-Download and extract the [Windows ZIP](https://github.com/w313nnn/Blink/blob/main/dist/Blink-Windows-Prototype.zip), then open **Blink.exe**. Click the floating pet and type something like “Remind me to stretch in 20 minutes.” To hear the chime right away, choose **More → New reminder → Test in 10 seconds**.
+Download and extract the [Windows ZIP](https://github.com/w313nnn/Blink/blob/main/dist/Blink-Windows-Prototype.zip), then open **Blink.exe**\
+Click the floating pet and type something like “Remind me to stretch in 20 minutes.” \
+To hear the chime right away, choose **More → New reminder → Test in 10 seconds**
 
 ## Blink on Your Desktop
 
@@ -53,10 +55,14 @@ With **Playful** selected, both versions below send the same playful check-in. T
 | **Sleepy** | Droopy resting eyes, slower blinks, and smaller movements |
 | **Energetic** | Larger eyes when open, faster blinks, and more movement |
 
-Open **Customize pet** to mix the settings and preview the result. The **ⓘ** buttons explain each setting. You can also say “Could you be calmer?” or “Use fewer emojis” in chat.
+Open **Customize pet** to mix the settings and preview the result.\
+The **ⓘ** buttons explain each setting. \
+You can also say “Could you be calmer?” or “Use fewer emojis” in chat.
 
-The [guide](GUIDE.md) walks through reminders, deadlines, personality settings, notification sounds and optional local AI.
+The [GUIDE](GUIDE.md) walks through reminders, deadlines, personality settings, notification sounds and optional local AI.
 
 ## Build From Source
 
-On Windows with .NET Framework 4.8, run `build.cmd` to build **Blink.exe**. Run `tests/run.cmd` for the test suite. Set `BLINK_DATA_DIR` to an empty test directory before opening Blink to start with a fresh profile.
+On Windows with .NET Framework 4.8, run `build.cmd` to build **Blink.exe**\
+Run `tests/run.cmd` for the test suite.\
+Set `BLINK_DATA_DIR` to an empty test directory before opening Blink to start with a fresh profile.
